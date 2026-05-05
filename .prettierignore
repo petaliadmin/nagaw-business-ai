@@ -1,0 +1,7 @@
+node_modules
+dist
+build
+coverage
+.next
+apps/mobile
+infra/monitoring/grafana/dashboards
