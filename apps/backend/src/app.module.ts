@@ -5,7 +5,7 @@ import { ThrottlerModule } from '@nestjs/throttler';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { CacheModule } from '@nestjs/cache-manager';
 import { WinstonModule } from 'nest-winston';
-import { createClient } from 'ioredis';
+import Redis from 'ioredis';
 import { redisStore } from 'cache-manager-ioredis-yet';
 import appConfig from './config/app.config';
 import mongoConfig from './config/mongo.config';
@@ -63,7 +63,7 @@ import { MetricsModule } from './modules/metrics/metrics.module';
       inject: [ConfigService],
       useFactory: async (config: ConfigService) => ({
         store: await redisStore({
-          client: createClient({ url: config.getOrThrow<string>('redis.url') }),
+          client: new Redis(config.getOrThrow<string>('redis.url')),
         }),
         ttl: 300,
       }),

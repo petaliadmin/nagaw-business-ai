@@ -179,13 +179,24 @@ export class ConversationsService {
       };
     }
 
+    let resolvedProductPrice: number | undefined;
+    let resolvedProductName = extraction.product_name;
+    if (extraction.product_name && !extraction.amount) {
+      const productResult = await this.productResolver.resolve(merchantId, extraction.product_name);
+      if (productResult.status === 'found_one' && productResult.product) {
+        resolvedProductPrice = productResult.product.unitPrice;
+        resolvedProductName = productResult.product.name;
+      }
+    }
+
     const pendingAction = {
       type: 'create_invoice',
       customerId: (customer._id as { toString(): string }).toString(),
       customerName: customer.name,
       amount: extraction.amount,
-      productName: extraction.product_name,
+      productName: resolvedProductName,
       productQuantity: extraction.product_quantity,
+      productUnitPrice: resolvedProductPrice,
       currency: extraction.currency ?? 'XOF',
       language: extraction.language,
     };
@@ -266,7 +277,7 @@ export class ConversationsService {
             {
               name: (action['productName'] as string) ?? 'Produit',
               quantity: (action['productQuantity'] as number) ?? 1,
-              unitPrice: 0,
+              unitPrice: (action['productUnitPrice'] as number) ?? 0,
             },
           ];
 
