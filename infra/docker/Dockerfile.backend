@@ -1,21 +1,25 @@
 FROM node:20-alpine AS base
 RUN apk add --no-cache libc6-compat
-RUN corepack enable && corepack prepare pnpm@latest --activate
+RUN npm install -g pnpm@9.15.0
 WORKDIR /app
 
 FROM base AS deps
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/backend/package.json ./apps/backend/
 COPY packages/shared/package.json ./packages/shared/
-RUN pnpm install --frozen-lockfile --prod
+RUN pnpm install --frozen-lockfile --prod --ignore-scripts
 
 FROM base AS builder
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/backend/package.json ./apps/backend/
 COPY packages/shared/package.json ./packages/shared/
-RUN pnpm install --frozen-lockfile
-COPY apps/backend ./apps/backend
-COPY packages/shared ./packages/shared
+COPY apps/backend/tsconfig.json ./apps/backend/
+COPY packages/shared/tsconfig.json ./packages/shared/
+COPY tsconfig.base.json ./
+COPY apps/backend/src ./apps/backend/src
+COPY apps/backend/nest-cli.json ./apps/backend/
+COPY packages/shared/src ./packages/shared/src
+RUN pnpm install --frozen-lockfile --ignore-scripts
 RUN pnpm --filter backend build
 
 FROM base AS runner
@@ -28,4 +32,4 @@ COPY --from=builder --chown=nestjs:nodejs /app/apps/backend/dist ./apps/backend/
 COPY --from=builder --chown=nestjs:nodejs /app/apps/backend/package.json ./apps/backend/
 USER nestjs
 EXPOSE 3000
-CMD ["node", "apps/backend/dist/main.js"]
+CMD ["node", "apps/backend/dist/apps/backend/src/main.js"]

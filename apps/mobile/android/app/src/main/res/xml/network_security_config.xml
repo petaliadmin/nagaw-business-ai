@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android Network Security Configuration — Nagaw Business AI
+  Docs: https://developer.android.com/training/articles/security-config
+
+  PRODUCTION SETUP:
+  Replace the placeholder pin values with the real SPKI SHA-256 hashes of api.nagaw.sn.
+
+  To compute a pin from a live server:
+    openssl s_client -connect api.nagaw.sn:443 2>/dev/null \
+      | openssl x509 -pubkey -noout \
+      | openssl pkey -pubin -outform der \
+      | openssl dgst -sha256 -binary \
+      | openssl enc -base64
+
+  Always register at least 2 pins: current cert + backup (next rotation).
+  Set an expiration date and rotate both pins BEFORE cert renewal.
+-->
+<network-security-config>
+
+  <!-- Block all cleartext (HTTP) traffic app-wide -->
+  <base-config cleartextTrafficPermitted="false">
+    <trust-anchors>
+      <certificates src="system" />
+    </trust-anchors>
+  </base-config>
+
+  <!-- Production API domain with certificate pinning -->
+  <domain-config cleartextTrafficPermitted="false">
+    <domain includeSubdomains="true">api.nagaw.sn</domain>
+    <trust-anchors>
+      <certificates src="system" />
+    </trust-anchors>
+    <!-- REPLACE with actual SPKI SHA-256 before going to production -->
+    <pin-set expiration="2027-06-01">
+      <!-- Current certificate public key hash (base64 SHA-256 of SPKI DER) -->
+      <pin digest="SHA-256">REPLACE_WITH_CURRENT_SPKI_SHA256_BASE64=</pin>
+      <!-- Backup pin for next rotation — must be set before cert expires -->
+      <pin digest="SHA-256">REPLACE_WITH_BACKUP_SPKI_SHA256_BASE64=</pin>
+    </pin-set>
+  </domain-config>
+
+  <!-- Allow cleartext only for localhost during debug builds.
+       In debug mode Flutter overrides this config via FlutterActivity, so
+       this entry is purely informational for the manifest reviewer. -->
+  <domain-config cleartextTrafficPermitted="true">
+    <domain includeSubdomains="false">localhost</domain>
+    <domain includeSubdomains="false">10.0.2.2</domain>
+  </domain-config>
+
+</network-security-config>

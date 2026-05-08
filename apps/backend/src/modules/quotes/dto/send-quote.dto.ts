@@ -1,5 +1,5 @@
 import { IsOptional, IsString, IsEnum } from 'class-validator';
-import { ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class SendQuoteDto {
   @ApiPropertyOptional({ enum: ['whatsapp', 'email'], default: 'whatsapp' })
@@ -11,4 +11,11 @@ export class SendQuoteDto {
   @IsOptional()
   @IsString()
   message?: string;
+
+  @ApiProperty({
+    description:
+      'Confirmation token issued by POST /conversations/sessions/:id/confirm or /quotes/:id/prepare-send',
+  })
+  @IsString()
+  confirmationToken!: string;
 }

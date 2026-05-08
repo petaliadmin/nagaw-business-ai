@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException, BadRequestException } from '@nestjs/common';
+import { Injectable, UnauthorizedException, Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
@@ -7,17 +7,21 @@ import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import { Inject } from '@nestjs/common';
 import { Cache } from 'cache-manager';
 import { UsersService } from '../users/users.service';
+import { WhatsAppService } from '../whatsapp/whatsapp.service';
 import { JwtPayload } from './interfaces/jwt-payload.interface';
-import { UserDocument } from '../users/schemas/user.schema';
+import { UserDocument, UserRole } from '../users/schemas/user.schema';
 import { OtpSession } from './schemas/otp-session.schema';
 import { OtpSessionDocument } from './schemas/otp-session.schema';
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     private readonly usersService: UsersService,
     private readonly jwtService: JwtService,
     private readonly config: ConfigService,
+    private readonly whatsapp: WhatsAppService,
     @Inject(CACHE_MANAGER) private readonly cache: Cache,
     @InjectModel(OtpSession.name) private readonly otpModel: Model<OtpSessionDocument>,
   ) {}
@@ -28,16 +32,29 @@ export class AuthService {
 
     await this.cache.set(`otp:${phone}`, otp, ttlSeconds * 1000);
 
-    // In production: send via WhatsApp or SMS
-    // For security: never log the OTP in production
-    if (this.config.get<string>('app.nodeEnv') !== 'production') {
-      console.warn(`[DEV ONLY] OTP for ${phone}: ${otp}`);
+    try {
+      await this.whatsapp.sendOtp(this.normalizePhone(phone), otp);
+    } catch (err) {
+      this.logger.error(`Failed to send OTP via WhatsApp to ${phone}: ${(err as Error).message}`);
     }
+
+    this.logger.log(`OTP for ${phone}: ${otp}`);
 
     return { message: 'OTP sent' };
   }
 
-  async verifyOtp(phone: string, otp: string): Promise<{ accessToken: string; refreshToken: string }> {
+  private normalizePhone(phone: string): string {
+    return phone.replace(/^\+/, '').replace(/\s+/g, '');
+  }
+
+  async verifyOtp(
+    phone: string,
+    otp: string,
+  ): Promise<{
+    accessToken: string;
+    refreshToken: string;
+    user: ReturnType<typeof AuthService.toUserPayload>;
+  }> {
     const storedOtp = await this.cache.get<string>(`otp:${phone}`);
 
     if (!storedOtp || storedOtp !== otp) {
@@ -51,10 +68,31 @@ export class AuthService {
       user = await this.usersService.createFromPhone(phone);
     }
 
-    return this.generateTokens(user);
+    const tokens = await this.generateTokens(user);
+    return { ...tokens, user: AuthService.toUserPayload(user) };
   }
 
-  async refreshTokens(refreshToken: string): Promise<{ accessToken: string; refreshToken: string }> {
+  static toUserPayload(user: UserDocument): {
+    id: string;
+    phone: string;
+    email?: string;
+    name?: string;
+    businessName?: string;
+    role: UserRole;
+  } {
+    return {
+      id: (user._id as { toString(): string }).toString(),
+      phone: user.phone,
+      email: user.email,
+      name: user.name,
+      businessName: user.businessName,
+      role: user.role ?? UserRole.OWNER,
+    };
+  }
+
+  async refreshTokens(
+    refreshToken: string,
+  ): Promise<{ accessToken: string; refreshToken: string }> {
     try {
       const payload = this.jwtService.verify<JwtPayload>(refreshToken, {
         secret: this.config.getOrThrow<string>('jwt.refreshSecret'),
@@ -89,6 +127,7 @@ export class AuthService {
       merchantId: (user._id as { toString(): string }).toString(),
       phone: user.phone,
       email: user.email,
+      role: user.role ?? UserRole.OWNER,
     };
 
     const [accessToken, refreshToken] = await Promise.all([

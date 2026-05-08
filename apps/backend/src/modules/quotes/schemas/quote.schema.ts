@@ -18,7 +18,7 @@ export class Quote {
   @Prop({ required: true, type: Types.ObjectId, ref: 'User' })
   merchantId!: Types.ObjectId;
 
-  @Prop({ required: true, unique: true })
+  @Prop({ required: true })
   number!: string;
 
   @Prop({ required: true, type: Types.ObjectId, ref: 'Customer' })
@@ -57,7 +57,10 @@ export class Quote {
   @Prop({ default: 'fr', enum: ['fr', 'wo'] })
   language!: string;
 
-  @Prop({ default: null })
+  @Prop({ type: String })
+  idempotencyKey?: string;
+
+  @Prop({ type: Date, default: null })
   deletedAt?: Date | null;
 }
 
@@ -67,3 +70,7 @@ QuoteSchema.index({ merchantId: 1, createdAt: -1 });
 QuoteSchema.index({ merchantId: 1, status: 1 });
 QuoteSchema.index({ number: 1 }, { unique: true });
 QuoteSchema.index({ merchantId: 1, customerId: 1 });
+QuoteSchema.index(
+  { merchantId: 1, idempotencyKey: 1 },
+  { unique: true, sparse: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } } },
+);

@@ -8,15 +8,26 @@ import '../../features/dashboard/presentation/screens/dashboard_screen.dart';
 import '../../features/chat/presentation/screens/chat_screen.dart';
 import '../../features/invoices/presentation/screens/invoices_screen.dart';
 import '../../features/invoices/presentation/screens/invoice_detail_screen.dart';
+import '../../features/quotes/presentation/screens/quotes_screen.dart';
+import '../../features/quotes/presentation/screens/quote_detail_screen.dart';
 import '../../features/customers/presentation/screens/customers_screen.dart';
+import '../../features/products/presentation/screens/products_screen.dart';
+import '../../features/customers/presentation/screens/customer_detail_screen.dart';
+import '../../features/settings/presentation/screens/offline_actions_screen.dart';
+import '../../features/settings/presentation/screens/settings_screen.dart';
 import '../../features/shell/main_shell.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
-  final authState = ref.watch(authStateProvider);
+  final notifier = _RouterRefreshNotifier();
+  ref.listen(authStateProvider, (_, __) => notifier.notify());
+  ref.onDispose(notifier.dispose);
 
   return GoRouter(
     initialLocation: '/dashboard',
+    refreshListenable: notifier,
     redirect: (context, state) {
+      final authState = ref.read(authStateProvider);
+      if (authState.isLoading) return null;
       final isAuthenticated = authState.valueOrNull?.isAuthenticated ?? false;
       final isAuthRoute = state.matchedLocation.startsWith('/auth');
 
@@ -62,8 +73,40 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             ],
           ),
           GoRoute(
+            path: '/quotes',
+            builder: (context, state) => const QuotesScreen(),
+            routes: [
+              GoRoute(
+                path: ':id',
+                builder: (context, state) =>
+                    QuoteDetailScreen(quoteId: state.pathParameters['id']!),
+              ),
+            ],
+          ),
+          GoRoute(
             path: '/customers',
             builder: (context, state) => const CustomersScreen(),
+            routes: [
+              GoRoute(
+                path: ':id',
+                builder: (context, state) =>
+                    CustomerDetailScreen(customerId: state.pathParameters['id']!),
+              ),
+            ],
+          ),
+          GoRoute(
+            path: '/products',
+            builder: (context, state) => const ProductsScreen(),
+          ),
+          GoRoute(
+            path: '/settings',
+            builder: (context, state) => const SettingsScreen(),
+            routes: [
+              GoRoute(
+                path: 'offline-actions',
+                builder: (context, state) => const OfflineActionsScreen(),
+              ),
+            ],
           ),
         ],
       ),
@@ -75,3 +118,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     ),
   );
 });
+
+class _RouterRefreshNotifier extends ChangeNotifier {
+  void notify() => notifyListeners();
+}

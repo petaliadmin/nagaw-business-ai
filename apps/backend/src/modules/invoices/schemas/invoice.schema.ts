@@ -16,7 +16,7 @@ export class Invoice {
   @Prop({ required: true, type: Types.ObjectId, ref: 'User' })
   merchantId!: Types.ObjectId;
 
-  @Prop({ required: true, unique: true })
+  @Prop({ required: true })
   number!: string;
 
   @Prop({ required: true, type: Types.ObjectId, ref: 'Customer' })
@@ -43,7 +43,10 @@ export class Invoice {
   @Prop({ default: 'XOF' })
   currency!: string;
 
-  @Prop({ default: 'draft', enum: ['draft', 'sent', 'paid', 'overdue', 'cancelled'] })
+  @Prop({
+    default: 'draft',
+    enum: ['draft', 'sent', 'paid', 'overdue', 'cancelled', 'failed_to_send'],
+  })
   status!: string;
 
   @Prop()
@@ -61,7 +64,10 @@ export class Invoice {
   @Prop({ type: Object })
   metadata?: Record<string, unknown>;
 
-  @Prop({ default: null })
+  @Prop({ type: String })
+  idempotencyKey?: string;
+
+  @Prop({ type: Date, default: null })
   deletedAt?: Date | null;
 }
 
@@ -70,3 +76,7 @@ InvoiceSchema.index({ merchantId: 1, createdAt: -1 });
 InvoiceSchema.index({ merchantId: 1, status: 1 });
 InvoiceSchema.index({ number: 1 }, { unique: true });
 InvoiceSchema.index({ merchantId: 1, customerId: 1 });
+InvoiceSchema.index(
+  { merchantId: 1, idempotencyKey: 1 },
+  { unique: true, sparse: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } } },
+);

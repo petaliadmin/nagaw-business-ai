@@ -3,12 +3,12 @@
   "compilerOptions": {
     "module": "commonjs",
     "outDir": "./dist",
-    "rootDir": "./src",
+    "rootDir": "../..",
     "baseUrl": "./",
     "paths": {
       "@nagaw/shared": ["../../packages/shared/src"]
     }
   },
-  "include": ["src"],
+  "include": ["src", "../../packages/shared/src"],
   "exclude": ["node_modules", "dist", "**/*.spec.ts"]
 }

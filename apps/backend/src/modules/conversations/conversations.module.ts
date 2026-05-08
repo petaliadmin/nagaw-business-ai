@@ -8,6 +8,9 @@ import { InvoicesModule } from '../invoices/invoices.module';
 import { CustomersModule } from '../customers/customers.module';
 import { ProductsModule } from '../products/products.module';
 import { AuditModule } from '../audit/audit.module';
+import { PaymentsModule } from '../payments/payments.module';
+import { RemindersModule } from '../reminders/reminders.module';
+import { MetricsModule } from '../metrics/metrics.module';
 
 @Module({
   imports: [
@@ -17,6 +20,9 @@ import { AuditModule } from '../audit/audit.module';
     CustomersModule,
     ProductsModule,
     AuditModule,
+    PaymentsModule,
+    RemindersModule,
+    MetricsModule,
   ],
   controllers: [ConversationsController],
   providers: [ConversationsService],

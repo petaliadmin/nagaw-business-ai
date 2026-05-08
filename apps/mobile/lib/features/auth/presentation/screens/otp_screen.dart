@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_spacing.dart';
+import '../../../../l10n/generated/app_localizations.dart';
 import '../providers/auth_provider.dart';
 
 class OtpScreen extends ConsumerStatefulWidget {
@@ -60,9 +61,10 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
       if (mounted) context.go('/dashboard');
     } catch (e) {
       if (mounted) {
+        final l10n = AppLocalizations.of(context)!;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: const Text('Code incorrect. Réessayez.'),
+            content: Text(l10n.authOtpInvalid),
             backgroundColor: AppColors.error,
           ),
         );
@@ -81,14 +83,16 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
     await ref.read(authStateProvider.notifier).sendOtp(widget.phone);
     _startCountdown();
     if (mounted) {
+      final l10n = AppLocalizations.of(context)!;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Nouveau code envoyé.')),
+        SnackBar(content: Text(l10n.authOtpResent)),
       );
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     return Scaffold(
       appBar: AppBar(
         leading: BackButton(onPressed: () => context.go('/auth/phone')),
@@ -104,12 +108,12 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
             children: [
               const SizedBox(height: AppSpacing.xl),
               Text(
-                'Vérification',
+                l10n.authOtpTitle,
                 style: Theme.of(context).textTheme.headlineLarge,
               ),
               const SizedBox(height: AppSpacing.sm),
               Text(
-                'Entrez le code envoyé au\n${widget.phone}',
+                l10n.authOtpSubtitle(widget.phone),
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                   color: AppColors.textSecondaryDark,
                 ),
@@ -131,7 +135,7 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
                           width: 20,
                           child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                         )
-                      : const Text('Vérifier'),
+                      : Text(l10n.authOtpVerify),
                 ),
               ),
               const SizedBox(height: AppSpacing.lg),
@@ -140,8 +144,8 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
                   onTap: _resendCountdown == 0 ? _resend : null,
                   child: Text(
                     _resendCountdown > 0
-                        ? 'Renvoyer le code dans ${_resendCountdown}s'
-                        : 'Renvoyer le code',
+                        ? l10n.authOtpResendIn(_resendCountdown)
+                        : l10n.authOtpResend,
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                       color: _resendCountdown > 0 ? AppColors.textMutedDark : AppColors.primary,
                       fontWeight: FontWeight.w600,

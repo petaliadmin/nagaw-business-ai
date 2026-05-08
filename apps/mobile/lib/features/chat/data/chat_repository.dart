@@ -49,7 +49,7 @@ class ChatRepository {
 
   Future<ChatResponse> confirmAction(String sessionId) async {
     final response = await _dio.post(
-      '${ApiEndpoints.chatSessions}/$sessionId/confirm',
+      ApiEndpoints.chatSessionConfirm(sessionId),
     );
     return ChatResponse.fromJson(response.data as Map<String, dynamic>);
   }

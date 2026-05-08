@@ -19,12 +19,18 @@
   "devDependencies": {
     "@commitlint/cli": "^19.0.0",
     "@commitlint/config-conventional": "^19.0.0",
+    "eslint-config-prettier": "^10.1.8",
     "husky": "^9.0.0",
     "lint-staged": "^15.0.0",
     "prettier": "^3.0.0"
   },
   "lint-staged": {
-    "*.{ts,tsx}": ["eslint --fix", "prettier --write"],
-    "*.{js,json,md,yml,yaml}": ["prettier --write"]
+    "apps/backend/**/*.{ts,tsx}": [
+      "pnpm --filter backend exec eslint --fix",
+      "pnpm exec prettier --write"
+    ],
+    "*.{js,json,md,yml,yaml}": [
+      "pnpm exec prettier --write"
+    ]
   }
 }

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_spacing.dart';
 import '../../../../core/utils/formatters.dart';
+import '../../../../l10n/generated/app_localizations.dart';
 import '../providers/customers_provider.dart';
 import '../../domain/models/customer_model.dart';
 
@@ -117,7 +118,9 @@ class _CustomerTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return GestureDetector(
+      onTap: () => context.go('/customers/${customer.id}'),
+      child: Container(
       margin: const EdgeInsets.only(bottom: AppSpacing.sm),
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
@@ -169,13 +172,16 @@ class _CustomerTile extends StatelessWidget {
                 ),
               ),
               Text(
-                '${customer.invoiceCount} facture${customer.invoiceCount != 1 ? 's' : ''}',
+                AppLocalizations.of(context)!.dashboardInvoicesCount(customer.invoiceCount),
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ],
           ),
+          const SizedBox(width: AppSpacing.sm),
+          const Icon(Icons.chevron_right, color: AppColors.textMutedDark, size: 20),
         ],
       ),
+    ),
     );
   }
 }

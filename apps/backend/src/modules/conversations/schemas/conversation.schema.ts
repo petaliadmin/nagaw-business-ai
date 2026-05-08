@@ -30,6 +30,9 @@ export class Conversation {
 
   @Prop({ type: Object })
   pendingAction?: Record<string, unknown>;
+
+  @Prop({ default: 0 })
+  consecutiveClarifications!: number;
 }
 
 export const ConversationSchema = SchemaFactory.createForClass(Conversation);

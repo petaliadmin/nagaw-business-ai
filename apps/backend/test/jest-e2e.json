@@ -1,0 +1,15 @@
+{
+  "moduleFileExtensions": ["js", "json", "ts"],
+  "rootDir": ".",
+  "testEnvironment": "node",
+  "testRegex": ".*\\.e2e-spec\\.ts$",
+  "transform": {
+    "^.+\\.(t|j)s$": "ts-jest"
+  },
+  "moduleNameMapper": {
+    "^@nagaw/shared$": "<rootDir>/../../../packages/shared/src",
+    "^@nagaw/shared/(.*)$": "<rootDir>/../../../packages/shared/src/$1"
+  },
+  "testTimeout": 120000,
+  "maxWorkers": 1
+}

@@ -1,4 +1,4 @@
-export type SupportedLanguage = 'fr' | 'wo';
+import type { SupportedLanguage } from '../constants/languages';
 
 export type AIIntent =
   | 'create_invoice'

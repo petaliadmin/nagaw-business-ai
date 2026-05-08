@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shimmer/shimmer.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_spacing.dart';
 import '../../../../core/utils/formatters.dart';
@@ -8,6 +9,9 @@ import '../../../auth/presentation/providers/auth_provider.dart';
 import '../providers/dashboard_provider.dart';
 import '../widgets/stat_card.dart';
 import '../widgets/recent_activity_item.dart';
+import '../widgets/revenue_line_chart.dart';
+import '../widgets/invoice_status_pie_chart.dart';
+import '../widgets/top_clients_bar_chart.dart';
 
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key});
@@ -15,6 +19,7 @@ class DashboardScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final statsAsync = ref.watch(dashboardStatsProvider);
+    final seriesAsync = ref.watch(dashboardSeriesProvider);
     final activityAsync = ref.watch(recentActivityProvider);
     final authState = ref.watch(authStateProvider);
     final merchantName = authState.valueOrNull?.user?.businessName ??
@@ -25,6 +30,7 @@ class DashboardScreen extends ConsumerWidget {
         color: AppColors.primary,
         onRefresh: () async {
           ref.invalidate(dashboardStatsProvider);
+          ref.invalidate(dashboardSeriesProvider);
           ref.invalidate(recentActivityProvider);
         },
         child: CustomScrollView(
@@ -150,7 +156,53 @@ class DashboardScreen extends ConsumerWidget {
                       ),
                     ),
 
+                    const SizedBox(height: AppSpacing.xl),
+
+                    // ── Charts ────────────────────────────────────────────────
+                    Text(
+                      'Revenus mensuels',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                            color: AppColors.textSecondaryDark,
+                          ),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    seriesAsync.when(
+                      loading: () => _ChartShimmer(height: 200),
+                      error: (_, __) => const SizedBox.shrink(),
+                      data: (s) => RevenueLineChart(data: s.revenueByMonth),
+                    ),
+
                     const SizedBox(height: AppSpacing.lg),
+                    Text(
+                      'Répartition des factures',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                            color: AppColors.textSecondaryDark,
+                          ),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    seriesAsync.when(
+                      loading: () => _ChartShimmer(height: 170),
+                      error: (_, __) => const SizedBox.shrink(),
+                      data: (s) => InvoiceStatusPieChart(
+                            breakdown: s.invoiceStatusBreakdown,
+                          ),
+                    ),
+
+                    if (seriesAsync.valueOrNull?.topClients.isNotEmpty == true) ...[
+                      const SizedBox(height: AppSpacing.lg),
+                      Text(
+                        'Top 5 clients',
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                              color: AppColors.textSecondaryDark,
+                            ),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      TopClientsBarChart(
+                        clients: seriesAsync.valueOrNull!.topClients,
+                      ),
+                    ],
+
+                    const SizedBox(height: AppSpacing.xl),
 
                     // ── Recent Activity ───────────────────────────────────────
                     Row(
@@ -306,12 +358,35 @@ class _StatsPlaceholder extends StatelessWidget {
 class _ShimmerCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    return Container(
-      height: 100,
-      decoration: BoxDecoration(
-        color: AppColors.surfaceDark,
-        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-        border: Border.all(color: AppColors.borderDark),
+    return Shimmer.fromColors(
+      baseColor: AppColors.surfaceDark,
+      highlightColor: AppColors.elevatedDark,
+      child: Container(
+        height: 100,
+        decoration: BoxDecoration(
+          color: AppColors.surfaceDark,
+          borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+        ),
+      ),
+    );
+  }
+}
+
+class _ChartShimmer extends StatelessWidget {
+  final double height;
+  const _ChartShimmer({required this.height});
+
+  @override
+  Widget build(BuildContext context) {
+    return Shimmer.fromColors(
+      baseColor: AppColors.surfaceDark,
+      highlightColor: AppColors.elevatedDark,
+      child: Container(
+        height: height,
+        decoration: BoxDecoration(
+          color: AppColors.surfaceDark,
+          borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+        ),
       ),
     );
   }

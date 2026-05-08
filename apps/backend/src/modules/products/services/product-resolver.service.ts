@@ -12,9 +12,7 @@ export interface ProductResolveResult {
 
 @Injectable()
 export class ProductResolverService {
-  constructor(
-    @InjectModel(Product.name) private readonly productModel: Model<ProductDocument>,
-  ) {}
+  constructor(@InjectModel(Product.name) private readonly productModel: Model<ProductDocument>) {}
 
   async resolve(merchantId: string, name: string): Promise<ProductResolveResult> {
     const allProducts = await this.productModel
@@ -32,14 +30,14 @@ export class ProductResolverService {
 
     if (results.length === 0) return { status: 'not_found' };
     if (results.length === 1) {
-      return { status: 'found_one', product: results[0]!.item as unknown as ProductDocument };
+      return { status: 'found_one', product: results[0].item as unknown as ProductDocument };
     }
 
-    const topScore = results[0]!.score ?? 1;
+    const topScore = results[0].score ?? 1;
     const topMatches = results.filter((r) => (r.score ?? 1) <= topScore + 0.05);
 
     if (topMatches.length === 1) {
-      return { status: 'found_one', product: topMatches[0]!.item as unknown as ProductDocument };
+      return { status: 'found_one', product: topMatches[0].item as unknown as ProductDocument };
     }
 
     return {

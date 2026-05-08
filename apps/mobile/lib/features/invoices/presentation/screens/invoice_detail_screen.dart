@@ -1,8 +1,13 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_spacing.dart';
 import '../../../../core/utils/formatters.dart';
+import '../../../../l10n/generated/app_localizations.dart';
 import '../../domain/models/invoice_model.dart';
 import '../providers/invoices_provider.dart';
 import '../widgets/status_badge.dart';
@@ -14,14 +19,16 @@ class InvoiceDetailScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
     final invoiceAsync = ref.watch(invoiceDetailProvider(invoiceId));
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Facture'),
+        title: Text(l10n.invoicesTitle),
         actions: [
           IconButton(
             icon: const Icon(Icons.share_outlined),
+            tooltip: l10n.actionShare,
             onPressed: () {},
           ),
         ],
@@ -36,7 +43,7 @@ class InvoiceDetailScreen extends ConsumerWidget {
             children: [
               const Icon(Icons.error_outline, color: AppColors.error, size: 48),
               const SizedBox(height: AppSpacing.md),
-              Text('Facture introuvable', style: Theme.of(context).textTheme.titleMedium),
+              Text(l10n.invoicesEmpty, style: Theme.of(context).textTheme.titleMedium),
             ],
           ),
         ),
@@ -119,10 +126,11 @@ class _CustomerSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Client', style: Theme.of(context).textTheme.titleMedium?.copyWith(
+        Text(l10n.invoiceCustomer, style: Theme.of(context).textTheme.titleMedium?.copyWith(
           color: AppColors.textSecondaryDark,
         )),
         const SizedBox(height: AppSpacing.sm),
@@ -169,10 +177,11 @@ class _LineItemsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Articles', style: Theme.of(context).textTheme.titleMedium?.copyWith(
+        Text(l10n.invoiceLineItems, style: Theme.of(context).textTheme.titleMedium?.copyWith(
           color: AppColors.textSecondaryDark,
         )),
         const SizedBox(height: AppSpacing.sm),
@@ -269,6 +278,7 @@ class _TotalsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     return Container(
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
@@ -285,7 +295,7 @@ class _TotalsSection extends StatelessWidget {
             const Divider(height: AppSpacing.lg),
           ],
           _TotalRow(
-            label: 'Total',
+            label: l10n.invoiceTotal,
             value: AppFormatters.formatXOF(invoice.total),
             isTotal: true,
           ),
@@ -330,20 +340,48 @@ class _ActionButtons extends ConsumerWidget {
   final InvoiceModel invoice;
   const _ActionButtons({required this.invoice});
 
+  bool get _canAct =>
+      invoice.status != InvoiceStatus.paid &&
+      invoice.status != InvoiceStatus.cancelled;
+
+  Future<void> _downloadAndSharePdf(BuildContext context, WidgetRef ref) async {
+    final l10n = AppLocalizations.of(context)!;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final bytes = await ref.read(invoicesRepositoryProvider).downloadPdf(invoice.id);
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/${invoice.number}.pdf');
+      await file.writeAsBytes(bytes);
+      await Share.shareXFiles(
+        [XFile(file.path, mimeType: 'application/pdf')],
+        subject: invoice.number,
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('${l10n.commonError}: $e'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (invoice.status != InvoiceStatus.paid && invoice.status != InvoiceStatus.cancelled)
+        if (_canAct)
           ElevatedButton.icon(
             icon: const Icon(Icons.check_circle_outline, size: 18),
-            label: const Text('Marquer comme payée'),
+            label: Text(l10n.invoiceMarkPaid),
             onPressed: () async {
               await ref.read(invoicesProvider.notifier).markPaid(invoice.id);
               if (context.mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Facture marquée comme payée'),
+                  SnackBar(
+                    content: Text(l10n.invoiceMarkPaid),
                     backgroundColor: AppColors.success,
                   ),
                 );
@@ -351,27 +389,79 @@ class _ActionButtons extends ConsumerWidget {
             },
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.success),
           ),
-        const SizedBox(height: AppSpacing.md),
+        if (_canAct) const SizedBox(height: AppSpacing.md),
         OutlinedButton.icon(
           icon: const Icon(Icons.send_outlined, size: 18),
-          label: const Text('Envoyer par WhatsApp'),
+          label: Text(l10n.invoiceSend),
           onPressed: () async {
+            final messenger = ScaffoldMessenger.of(context);
             try {
               await ref.read(invoicesRepositoryProvider).sendWhatsApp(invoice.id);
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Facture envoyée par WhatsApp')),
-                );
-              }
+              messenger.showSnackBar(
+                SnackBar(content: Text(l10n.invoiceSend)),
+              );
             } catch (e) {
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('Erreur: $e'), backgroundColor: AppColors.error),
-                );
-              }
+              messenger.showSnackBar(
+                SnackBar(
+                  content: Text('${l10n.commonError}: $e'),
+                  backgroundColor: AppColors.error,
+                ),
+              );
             }
           },
         ),
+        const SizedBox(height: AppSpacing.md),
+        OutlinedButton.icon(
+          icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
+          label: Text(l10n.invoiceDownloadPdf),
+          onPressed: () => _downloadAndSharePdf(context, ref),
+        ),
+        if (_canAct) ...[
+          const SizedBox(height: AppSpacing.md),
+          TextButton.icon(
+            icon: const Icon(Icons.cancel_outlined, size: 18, color: AppColors.error),
+            label: Text(
+              l10n.invoiceCancel,
+              style: const TextStyle(color: AppColors.error),
+            ),
+            onPressed: () async {
+              final ok = await showDialog<bool>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  backgroundColor: AppColors.cardDark,
+                  title: Text(l10n.invoiceCancel),
+                  content: Text(l10n.settingsDeleteConfirm),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.of(ctx).pop(false),
+                      child: Text(l10n.actionCancel),
+                    ),
+                    FilledButton(
+                      style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+                      onPressed: () => Navigator.of(ctx).pop(true),
+                      child: Text(l10n.actionConfirm),
+                    ),
+                  ],
+                ),
+              );
+              if (ok == true && context.mounted) {
+                try {
+                  await ref.read(invoicesRepositoryProvider).cancelInvoice(invoice.id);
+                  ref.invalidate(invoiceDetailProvider(invoice.id));
+                } catch (e) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('${l10n.commonError}: $e'),
+                        backgroundColor: AppColors.error,
+                      ),
+                    );
+                  }
+                }
+              }
+            },
+          ),
+        ],
       ],
     );
   }

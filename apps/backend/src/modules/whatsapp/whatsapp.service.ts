@@ -1,6 +1,6 @@
 import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import axios, { AxiosInstance } from 'axios';
+import axios, { AxiosInstance, AxiosError } from 'axios';
 
 interface WhatsAppTextMessage {
   messaging_product: 'whatsapp';
@@ -16,6 +16,29 @@ interface WhatsAppDocumentMessage {
   document: { id: string; filename: string };
 }
 
+type TemplateComponent =
+  | {
+      type: 'body' | 'header';
+      parameters: Array<{ type: 'text'; text: string }>;
+    }
+  | {
+      type: 'button';
+      sub_type: 'url' | 'quick_reply' | 'copy_code';
+      index: string;
+      parameters: Array<{ type: 'text' | 'payload'; text?: string; payload?: string }>;
+    };
+
+interface WhatsAppTemplateMessage {
+  messaging_product: 'whatsapp';
+  to: string;
+  type: 'template';
+  template: {
+    name: string;
+    language: { code: string };
+    components?: TemplateComponent[];
+  };
+}
+
 @Injectable()
 export class WhatsAppService {
   private readonly logger = new Logger(WhatsAppService.name);
@@ -25,9 +48,14 @@ export class WhatsAppService {
   private readonly webhookVerifyToken: string;
 
   constructor(private readonly configService: ConfigService) {
-    this.apiUrl = this.configService.get<string>('WHATSAPP_API_URL', 'https://graph.facebook.com/v18.0');
+    this.apiUrl = this.configService.get<string>(
+      'WHATSAPP_API_URL',
+      'https://graph.facebook.com/v22.0',
+    );
     this.phoneNumberId = this.configService.get<string>('WHATSAPP_PHONE_NUMBER_ID', '');
-    this.webhookVerifyToken = this.configService.get<string>('WHATSAPP_WEBHOOK_VERIFY_TOKEN', '');
+    this.webhookVerifyToken =
+      this.configService.get<string>('WHATSAPP_VERIFY_TOKEN') ??
+      this.configService.get<string>('WHATSAPP_WEBHOOK_VERIFY_TOKEN', '');
 
     const accessToken = this.configService.get<string>('WHATSAPP_ACCESS_TOKEN', '');
 
@@ -44,14 +72,56 @@ export class WhatsAppService {
   async sendMessage(to: string, message: string): Promise<void> {
     const payload: WhatsAppTextMessage = {
       messaging_product: 'whatsapp',
-      to,
+      to: this.normalizeTo(to),
       type: 'text',
       text: { body: message },
     };
 
-    await this.withRetry(() =>
-      this.client.post(`/${this.phoneNumberId}/messages`, payload),
-    );
+    await this.withRetry(() => this.client.post(`/${this.phoneNumberId}/messages`, payload));
+  }
+
+  async sendTemplate(
+    to: string,
+    name: string,
+    languageCode: string,
+    components?: TemplateComponent[],
+  ): Promise<void> {
+    const payload: WhatsAppTemplateMessage = {
+      messaging_product: 'whatsapp',
+      to: this.normalizeTo(to),
+      type: 'template',
+      template: {
+        name,
+        language: { code: languageCode },
+        ...(components && components.length > 0 ? { components } : {}),
+      },
+    };
+
+    await this.withRetry(() => this.client.post(`/${this.phoneNumberId}/messages`, payload));
+  }
+
+  async sendOtp(to: string, code: string): Promise<void> {
+    const name = this.configService.get<string>('WHATSAPP_OTP_TEMPLATE', 'hello_world');
+    const lang = this.configService.get<string>('WHATSAPP_OTP_LANG', 'en_US');
+
+    const components: TemplateComponent[] | undefined =
+      name === 'hello_world'
+        ? undefined
+        : [
+            { type: 'body', parameters: [{ type: 'text', text: code }] },
+            {
+              type: 'button',
+              sub_type: 'url',
+              index: '0',
+              parameters: [{ type: 'text', text: code }],
+            },
+          ];
+
+    await this.sendTemplate(to, name, lang, components);
+  }
+
+  private normalizeTo(to: string): string {
+    return to.replace(/^\+/, '').replace(/\s+/g, '');
   }
 
   async sendDocument(to: string, pdfBuffer: Buffer, filename: string): Promise<void> {
@@ -64,9 +134,7 @@ export class WhatsAppService {
       document: { id: mediaId, filename },
     };
 
-    await this.withRetry(() =>
-      this.client.post(`/${this.phoneNumberId}/messages`, payload),
-    );
+    await this.withRetry(() => this.client.post(`/${this.phoneNumberId}/messages`, payload));
   }
 
   verifyWebhook(mode: string, token: string, challenge: string): string {
@@ -92,10 +160,7 @@ export class WhatsAppService {
     return (response.data as { id: string }).id;
   }
 
-  private async withRetry<T>(
-    fn: () => Promise<T>,
-    maxRetries = 3,
-  ): Promise<T> {
+  private async withRetry<T>(fn: () => Promise<T>, maxRetries = 3): Promise<T> {
     let lastError: Error = new Error('Unknown error');
     const delays = [1000, 2000, 4000];
 
@@ -104,9 +169,15 @@ export class WhatsAppService {
         return await fn();
       } catch (error) {
         lastError = error instanceof Error ? error : new Error(String(error));
-        this.logger.warn(
-          `WhatsApp API attempt ${attempt + 1}/${maxRetries} failed: ${lastError.message}`,
-        );
+        const ax = error as AxiosError<unknown>;
+        const detail = ax.response
+          ? `status=${ax.response.status} body=${JSON.stringify(ax.response.data)}`
+          : lastError.message;
+        this.logger.warn(`WhatsApp API attempt ${attempt + 1}/${maxRetries} failed: ${detail}`);
+        const status = ax.response?.status;
+        if (status && status >= 400 && status < 500 && status !== 429) {
+          throw lastError;
+        }
         if (attempt < maxRetries - 1) {
           await this.sleep(delays[attempt]);
         }

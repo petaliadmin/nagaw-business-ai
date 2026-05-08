@@ -32,7 +32,7 @@ export class Customer {
   @Prop({ default: 'whatsapp', enum: ['whatsapp', 'email', 'sms'] })
   preferredChannel!: string;
 
-  @Prop({ default: null })
+  @Prop({ type: Date, default: null })
   deletedAt?: Date | null;
 }
 

@@ -1,5 +1,15 @@
 version: '3.9'
 
+# Production overlay. Adds:
+#   - certbot sidecar (Let's Encrypt issuance + renewal every 12h)
+#   - shared volumes (letsencrypt, certbot webroot) so nginx serves ACME
+#     challenges on :80 and reads the live cert from /etc/letsencrypt
+#   - resource limits & log rotation
+
+volumes:
+  letsencrypt:
+  certbot_webroot:
+
 services:
   backend:
     image: ${DOCKER_IMAGE:-nagaw/backend}:${IMAGE_TAG:-latest}
@@ -20,29 +30,98 @@ services:
     logging:
       driver: json-file
       options:
-        max-size: "50m"
-        max-file: "5"
+        max-size: '50m'
+        max-file: '5'
 
   mongo:
     restart: always
     logging:
       driver: json-file
       options:
-        max-size: "50m"
-        max-file: "3"
+        max-size: '50m'
+        max-file: '3'
 
   redis:
     restart: always
     logging:
       driver: json-file
       options:
-        max-size: "20m"
-        max-file: "3"
+        max-size: '20m'
+        max-file: '3'
 
   nginx:
     restart: always
+    volumes:
+      - ./infra/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./infra/nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./infra/nginx/logs:/var/log/nginx
+      - letsencrypt:/etc/letsencrypt:ro
+      - certbot_webroot:/var/www/certbot:ro
+    environment:
+      DOMAIN: ${DOMAIN}
+    # Reload every 6h so nginx picks up renewed certs without manual ops.
+    command: >-
+      /bin/sh -c "while :; do sleep 6h & wait $${!}; nginx -s reload; done & nginx -g 'daemon off;'"
     logging:
       driver: json-file
       options:
-        max-size: "100m"
-        max-file: "10"
+        max-size: '100m'
+        max-file: '10'
+
+  mongo_backup:
+    image: amazon/aws-cli:2.15.0
+    container_name: nagaw_mongo_backup
+    restart: unless-stopped
+    user: root
+    entrypoint: /bin/sh
+    environment:
+      MONGO_HOST: mongo
+      MONGO_PORT: '27017'
+      MONGO_USER: ${MONGO_ROOT_USER:-nagaw}
+      MONGO_PASSWORD: ${MONGO_ROOT_PASSWORD}
+      AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION}
+      AWS_S3_BUCKET: ${BACKUP_S3_BUCKET}
+      AWS_S3_PREFIX: ${BACKUP_S3_PREFIX:-mongo}
+      AWS_KMS_KEY_ID: ${BACKUP_KMS_KEY_ID}
+      AWS_ACCESS_KEY_ID: ${BACKUP_AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${BACKUP_AWS_SECRET_ACCESS_KEY:-}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
+      BACKUP_MONTHLY_KEEP: ${BACKUP_MONTHLY_KEEP:-12}
+      BACKUP_HOUR: ${BACKUP_HOUR:-02}
+    volumes:
+      - ./infra/scripts/mongo-backup.sh:/backup.sh:ro
+    depends_on:
+      - mongo
+    networks:
+      - nagaw_network
+    # aws-cli image lacks mongodump; install database tools on first boot, then loop.
+    command: >-
+      -c "command -v mongodump >/dev/null 2>&1 || (yum install -y -q tar gzip curl && curl -sL https://fastdl.mongodb.org/tools/db/mongodb-database-tools-amazon2-x86_64-100.9.4.tgz | tar -xz -C /opt && ln -sf /opt/mongodb-database-tools-amazon2-x86_64-100.9.4/bin/mongodump /usr/local/bin/mongodump); exec /bin/sh /backup.sh"
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
+
+  certbot:
+    image: certbot/certbot:latest
+    container_name: nagaw_certbot
+    restart: unless-stopped
+    volumes:
+      - letsencrypt:/etc/letsencrypt
+      - certbot_webroot:/var/www/certbot
+      - ./infra/scripts/certbot-entrypoint.sh:/entrypoint.sh:ro
+    environment:
+      DOMAIN: ${DOMAIN}
+      LETSENCRYPT_EMAIL: ${LETSENCRYPT_EMAIL}
+      LETSENCRYPT_STAGING: ${LETSENCRYPT_STAGING:-0}
+    entrypoint: /entrypoint.sh
+    depends_on:
+      - nginx
+    networks:
+      - nagaw_network
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'

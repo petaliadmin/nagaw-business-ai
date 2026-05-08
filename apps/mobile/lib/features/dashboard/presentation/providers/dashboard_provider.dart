@@ -9,6 +9,10 @@ final dashboardStatsProvider = FutureProvider<DashboardStats>((ref) async {
   return ref.read(dashboardRepositoryProvider).getStats();
 });
 
+final dashboardSeriesProvider = FutureProvider<DashboardSeries>((ref) async {
+  return ref.read(dashboardRepositoryProvider).getSeries();
+});
+
 final recentActivityProvider = FutureProvider<List<RecentActivity>>((ref) async {
   return ref.read(dashboardRepositoryProvider).getRecentActivity();
 });

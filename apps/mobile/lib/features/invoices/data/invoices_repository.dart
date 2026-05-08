@@ -1,3 +1,7 @@
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+
 import '../../../core/network/dio_client.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../domain/models/invoice_model.dart';
@@ -17,7 +21,9 @@ class InvoicesPage {
 }
 
 class InvoicesRepository {
-  final _dio = DioClient.instance.dio;
+  InvoicesRepository({Dio? dio}) : _dio = dio ?? DioClient.instance.dio;
+
+  final Dio _dio;
 
   Future<InvoicesPage> getAll({
     int page = 1,
@@ -52,11 +58,23 @@ class InvoicesRepository {
   }
 
   Future<InvoiceModel> markPaid(String id) async {
-    final response = await _dio.patch(ApiEndpoints.invoiceMarkPaid(id));
+    final response = await _dio.post(ApiEndpoints.invoiceMarkPaid(id));
     return InvoiceModel.fromJson(response.data as Map<String, dynamic>);
   }
 
   Future<void> sendWhatsApp(String id) async {
     await _dio.post(ApiEndpoints.invoiceSend(id));
+  }
+
+  Future<Uint8List> downloadPdf(String id) async {
+    final response = await _dio.get<List<int>>(
+      ApiEndpoints.invoicePdf(id),
+      options: Options(responseType: ResponseType.bytes),
+    );
+    return Uint8List.fromList(response.data ?? []);
+  }
+
+  Future<void> cancelInvoice(String id) async {
+    await _dio.post(ApiEndpoints.invoiceCancel(id));
   }
 }

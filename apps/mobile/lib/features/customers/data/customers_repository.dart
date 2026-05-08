@@ -1,9 +1,13 @@
+import 'package:dio/dio.dart';
+
 import '../../../core/network/dio_client.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../domain/models/customer_model.dart';
 
 class CustomersRepository {
-  final _dio = DioClient.instance.dio;
+  CustomersRepository({Dio? dio}) : _dio = dio ?? DioClient.instance.dio;
+
+  final Dio _dio;
 
   Future<List<CustomerModel>> getAll({String? search}) async {
     final response = await _dio.get(

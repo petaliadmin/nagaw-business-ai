@@ -7,6 +7,7 @@ import { AuthService } from './auth.service';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { OtpSession, OtpSessionSchema } from './schemas/otp-session.schema';
 import { UsersModule } from '../users/users.module';
+import { WhatsAppModule } from '../whatsapp/whatsapp.module';
 
 @Module({
   imports: [
@@ -14,6 +15,7 @@ import { UsersModule } from '../users/users.module';
     JwtModule.register({}),
     MongooseModule.forFeature([{ name: OtpSession.name, schema: OtpSessionSchema }]),
     UsersModule,
+    WhatsAppModule,
   ],
   controllers: [AuthController],
   providers: [AuthService, JwtStrategy],

@@ -3,6 +3,11 @@ import { Document } from 'mongoose';
 
 export type UserDocument = User & Document;
 
+export enum UserRole {
+  OWNER = 'OWNER',
+  STAFF = 'STAFF',
+}
+
 @Schema({ timestamps: true, collection: 'users' })
 export class User {
   @Prop({ unique: true, sparse: true })
@@ -29,11 +34,12 @@ export class User {
   @Prop({ default: true })
   isActive!: boolean;
 
-  @Prop({ default: null })
+  @Prop({ default: UserRole.OWNER, enum: Object.values(UserRole) })
+  role!: UserRole;
+
+  @Prop({ type: Date, default: null })
   deletedAt?: Date | null;
 }
 
 export const UserSchema = SchemaFactory.createForClass(User);
-UserSchema.index({ phone: 1 }, { unique: true, sparse: true });
-UserSchema.index({ email: 1 }, { unique: true, sparse: true });
 UserSchema.index({ deletedAt: 1 });

@@ -1,0 +1,191 @@
+name: Mobile CI & APK Build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/mobile/**'
+      - 'packages/shared/**'
+      - '.github/workflows/mobile-apk.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'apps/mobile/**'
+      - 'packages/shared/**'
+      - '.github/workflows/mobile-apk.yml'
+  workflow_dispatch:
+
+env:
+  FLUTTER_VERSION: '3.24.5'
+  S3_BUCKET: ${{ secrets.S3_APK_BUCKET }}
+  AWS_REGION: ${{ secrets.AWS_REGION }}
+
+jobs:
+  analyze-test:
+    name: Analyze & Test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Run code generation
+        run: dart run build_runner build --delete-conflicting-outputs
+
+      - name: Generate l10n
+        run: flutter gen-l10n
+
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos
+
+      - name: Test with coverage
+        run: flutter test --no-pub --coverage
+
+      - name: Coverage gate (>= 25%)
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v lcov >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y lcov
+          fi
+          lcov --summary coverage/lcov.info | tee cov.txt
+          PCT=$(grep -oP 'lines\.*\s*:\s*\K[0-9.]+' cov.txt | head -n1)
+          echo "Line coverage: ${PCT}%"
+          # S1 baseline: 25%. Plan target: 30% post-S2, 60% post-S3.
+          awk -v p="$PCT" 'BEGIN { exit (p+0 < 25) }'
+
+  build-apk:
+    name: Build & upload APK
+    needs: analyze-test
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Compute version
+        id: version
+        working-directory: .
+        run: |
+          SHORT_SHA=${GITHUB_SHA::7}
+          PUBSPEC_VERSION=$(grep -E '^version:' apps/mobile/pubspec.yaml | sed -E 's/version:[[:space:]]*//')
+          BASE_VERSION=${PUBSPEC_VERSION%%+*}
+          BUILD_NUMBER=${GITHUB_RUN_NUMBER}
+          FULL_VERSION="${BASE_VERSION}+${BUILD_NUMBER}"
+          ARTIFACT_NAME="nagaw-${BASE_VERSION}-${SHORT_SHA}.apk"
+          echo "short_sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "base_version=${BASE_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "build_number=${BUILD_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "full_version=${FULL_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "artifact_name=${ARTIFACT_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Run code generation
+        run: dart run build_runner build --delete-conflicting-outputs
+
+      - name: Generate l10n
+        run: flutter gen-l10n
+
+      - name: Decode keystore (release signing)
+        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/release.keystore
+          cat > android/key.properties <<EOF
+          storeFile=app/release.keystore
+          storePassword=${ANDROID_KEYSTORE_PASSWORD}
+          keyAlias=${ANDROID_KEY_ALIAS}
+          keyPassword=${ANDROID_KEY_PASSWORD}
+          EOF
+          echo "::notice title=Signing::Release keystore configured"
+
+      - name: Build release APK (split per ABI)
+        run: |
+          flutter build apk --release --split-per-abi \
+            --build-name=${{ steps.version.outputs.base_version }} \
+            --build-number=${{ steps.version.outputs.build_number }}
+
+      - name: Build universal release APK
+        run: |
+          flutter build apk --release \
+            --build-name=${{ steps.version.outputs.base_version }} \
+            --build-number=${{ steps.version.outputs.build_number }}
+
+      - name: Configure AWS credentials
+        if: env.S3_BUCKET != ''
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Upload APKs to S3
+        if: env.S3_BUCKET != ''
+        working-directory: apps/mobile/build/app/outputs/flutter-apk
+        env:
+          BASE: ${{ steps.version.outputs.base_version }}
+          SHA: ${{ steps.version.outputs.short_sha }}
+          BUILD: ${{ steps.version.outputs.build_number }}
+        run: |
+          set -euo pipefail
+          PREFIX="releases/android/${BASE}+${BUILD}-${SHA}"
+          LATEST_PREFIX="releases/android/latest"
+
+          for f in app-release.apk app-arm64-v8a-release.apk app-armeabi-v7a-release.apk app-x86_64-release.apk; do
+            if [ -f "$f" ]; then
+              aws s3 cp "$f" "s3://${S3_BUCKET}/${PREFIX}/${f}" --content-type application/vnd.android.package-archive
+              aws s3 cp "$f" "s3://${S3_BUCKET}/${LATEST_PREFIX}/${f}" --content-type application/vnd.android.package-archive
+            fi
+          done
+
+          {
+            echo "version=${BASE}"
+            echo "build=${BUILD}"
+            echo "commit=${{ github.sha }}"
+            echo "built_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } > version.txt
+          aws s3 cp version.txt "s3://${S3_BUCKET}/${PREFIX}/version.txt"
+          aws s3 cp version.txt "s3://${S3_BUCKET}/${LATEST_PREFIX}/version.txt"
+
+          echo "::notice title=APK uploaded::s3://${S3_BUCKET}/${PREFIX}/"
+
+      - name: Upload APK as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nagaw-apk-${{ steps.version.outputs.short_sha }}
+          path: apps/mobile/build/app/outputs/flutter-apk/*.apk
+          retention-days: 14

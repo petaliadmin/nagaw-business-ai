@@ -1,10 +1,15 @@
+import 'package:dio/dio.dart';
+
 import '../../../core/network/dio_client.dart';
 import '../../../core/constants/api_endpoints.dart';
+import '../../../core/observability/observability.dart';
 import '../../../core/storage/secure_storage.dart';
 import '../domain/models/user_model.dart';
 
 class AuthRepository {
-  final _dio = DioClient.instance.dio;
+  AuthRepository({Dio? dio}) : _dio = dio ?? DioClient.instance.dio;
+
+  final Dio _dio;
 
   Future<void> sendOtp(String phone) async {
     await _dio.post(ApiEndpoints.authSendOtp, data: {'phone': phone});
@@ -35,22 +40,31 @@ class AuthRepository {
     return user;
   }
 
+  /// Returns the current user, or `null` when there is no valid session
+  /// (no tokens or backend says 401). Other errors are reported to Sentry
+  /// and rethrown so callers can surface them.
   Future<UserModel?> getMe() async {
-    try {
-      final hasTokens = await SecureStorageService.instance.hasValidTokens();
-      if (!hasTokens) return null;
+    final hasTokens = await SecureStorageService.instance.hasValidTokens();
+    if (!hasTokens) return null;
 
+    try {
       final response = await _dio.get(ApiEndpoints.authMe);
       return UserModel.fromJson(response.data as Map<String, dynamic>);
-    } catch (_) {
-      return null;
+    } on DioException catch (e, st) {
+      if (e.response?.statusCode == 401) return null;
+      await Observability.captureException(e, stackTrace: st, hint: 'auth.getMe');
+      rethrow;
     }
   }
 
   Future<void> logout() async {
     try {
       await _dio.post(ApiEndpoints.authLogout);
-    } catch (_) {}
+    } on DioException catch (e, st) {
+      // Best-effort: even if the server can't be reached we still wipe local
+      // state below. Just record it for visibility.
+      await Observability.captureException(e, stackTrace: st, hint: 'auth.logout');
+    }
     await SecureStorageService.instance.clearAll();
   }
 }

@@ -41,19 +41,17 @@ export class ContactResolverService {
     if (results.length === 1) {
       return {
         status: 'found_one',
-        customer: results[0]!.item as unknown as CustomerDocument,
+        customer: results[0].item as unknown as CustomerDocument,
       };
     }
 
-    const topScore = results[0]!.score ?? 1;
-    const exactMatches = results.filter(
-      (r) => (r.score ?? 1) <= topScore + 0.05,
-    );
+    const topScore = results[0].score ?? 1;
+    const exactMatches = results.filter((r) => (r.score ?? 1) <= topScore + 0.05);
 
     if (exactMatches.length === 1) {
       return {
         status: 'found_one',
-        customer: exactMatches[0]!.item as unknown as CustomerDocument,
+        customer: exactMatches[0].item as unknown as CustomerDocument,
       };
     }
 

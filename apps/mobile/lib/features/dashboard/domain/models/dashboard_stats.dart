@@ -38,6 +38,63 @@ class DashboardStats {
   }
 }
 
+class RevenueDataPoint {
+  final String month; // 'YYYY-MM'
+  final double revenue;
+
+  const RevenueDataPoint({required this.month, required this.revenue});
+
+  factory RevenueDataPoint.fromJson(Map<String, dynamic> json) => RevenueDataPoint(
+        month: json['month'] as String? ?? '',
+        revenue: (json['revenue'] as num?)?.toDouble() ?? 0,
+      );
+}
+
+class TopClientData {
+  final String name;
+  final double totalPaid;
+  final int invoiceCount;
+
+  const TopClientData({
+    required this.name,
+    required this.totalPaid,
+    required this.invoiceCount,
+  });
+
+  factory TopClientData.fromJson(Map<String, dynamic> json) => TopClientData(
+        name: json['name'] as String? ?? '',
+        totalPaid: (json['totalPaid'] as num?)?.toDouble() ?? 0,
+        invoiceCount: (json['invoiceCount'] as num?)?.toInt() ?? 0,
+      );
+}
+
+class DashboardSeries {
+  final List<RevenueDataPoint> revenueByMonth;
+  final Map<String, int> invoiceStatusBreakdown;
+  final List<TopClientData> topClients;
+  final String currency;
+
+  const DashboardSeries({
+    required this.revenueByMonth,
+    required this.invoiceStatusBreakdown,
+    required this.topClients,
+    required this.currency,
+  });
+
+  factory DashboardSeries.fromJson(Map<String, dynamic> json) => DashboardSeries(
+        revenueByMonth: (json['revenueByMonth'] as List<dynamic>? ?? [])
+            .map((e) => RevenueDataPoint.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        invoiceStatusBreakdown:
+            (json['invoiceStatusBreakdown'] as Map<String, dynamic>? ?? {})
+                .map((k, v) => MapEntry(k, (v as num).toInt())),
+        topClients: (json['topClients'] as List<dynamic>? ?? [])
+            .map((e) => TopClientData.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        currency: json['currency'] as String? ?? 'XOF',
+      );
+}
+
 class RecentActivity {
   final String id;
   final String type;

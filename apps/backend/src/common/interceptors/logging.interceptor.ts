@@ -1,8 +1,15 @@
-import { Injectable, NestInterceptor, ExecutionContext, CallHandler, LoggerService } from '@nestjs/common';
+import {
+  Injectable,
+  NestInterceptor,
+  ExecutionContext,
+  CallHandler,
+  LoggerService,
+} from '@nestjs/common';
 import { Observable } from 'rxjs';
 import { tap } from 'rxjs/operators';
 import { Request, Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
+import { sanitize } from '../security/sanitize';
 
 @Injectable()
 export class LoggingInterceptor implements NestInterceptor {
@@ -30,8 +37,9 @@ export class LoggingInterceptor implements NestInterceptor {
         error: (err: unknown) => {
           const duration = Date.now() - startTime;
           const status = (err as { status?: number }).status ?? 500;
+          const sanitized = sanitize(err);
           this.logger.error(
-            `${method} ${url} ${status} - ${duration}ms [${requestId}]`,
+            `${method} ${url} ${status} - ${duration}ms [${requestId}] ${JSON.stringify(sanitized)}`,
             undefined,
             'HTTP',
           );

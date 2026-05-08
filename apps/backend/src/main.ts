@@ -1,5 +1,5 @@
 import { NestFactory } from '@nestjs/core';
-import { ValidationPipe, VersioningType } from '@nestjs/common';
+import { ValidationPipe, VersioningType, LoggerService } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { ConfigService } from '@nestjs/config';
 import helmet from 'helmet';
@@ -10,18 +10,52 @@ import { LoggingInterceptor } from './common/interceptors/logging.interceptor';
 import { WINSTON_MODULE_NEST_PROVIDER } from 'nest-winston';
 
 async function bootstrap(): Promise<void> {
-  const app = await NestFactory.create(AppModule, { bufferLogs: true });
+  const app = await NestFactory.create(AppModule, { bufferLogs: true, rawBody: true });
 
-  const logger = app.get(WINSTON_MODULE_NEST_PROVIDER);
+  const logger = app.get<LoggerService>(WINSTON_MODULE_NEST_PROVIDER);
   app.useLogger(logger);
 
   const config = app.get(ConfigService);
 
-  app.use(helmet());
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        useDefaults: true,
+        directives: {
+          'default-src': ["'self'"],
+          'base-uri': ["'self'"],
+          'frame-ancestors': ["'none'"],
+          'img-src': ["'self'", 'data:', 'https:'],
+          'script-src': ["'self'"],
+          'style-src': ["'self'", "'unsafe-inline'"],
+          'connect-src': ["'self'"],
+          'object-src': ["'none'"],
+        },
+      },
+      crossOriginResourcePolicy: { policy: 'same-site' },
+      referrerPolicy: { policy: 'no-referrer' },
+    }),
+  );
 
+  const corsOrigins = config.get<string[]>('app.corsOrigins', []) ?? [];
+  const isProd = config.get<string>('app.nodeEnv') === 'production';
   app.enableCors({
-    origin: config.get<string[]>('app.corsOrigins', []),
-    credentials: true,
+    origin: (origin, cb) => {
+      // Allow same-origin / non-browser callers (no Origin header) and mobile WebViews.
+      if (!origin) return cb(null, true);
+      if (!isProd && corsOrigins.length === 0) return cb(null, true);
+      if (corsOrigins.includes(origin)) return cb(null, true);
+      return cb(new Error(`CORS origin not allowed: ${origin}`));
+    },
+    credentials: false,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'X-Requested-With',
+      'Accept',
+      'Idempotency-Key',
+    ],
   });
 
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
@@ -60,7 +94,7 @@ async function bootstrap(): Promise<void> {
   const port = config.get<number>('app.port', 3000);
   await app.listen(port);
 
-  logger.log(`Nagaw API running on port ${port}`, 'Bootstrap');
+  logger.log?.(`Nagaw API running on port ${port}`, 'Bootstrap');
 }
 
 void bootstrap();

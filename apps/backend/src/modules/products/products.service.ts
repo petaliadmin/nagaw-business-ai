@@ -1,24 +1,22 @@
 import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
-import { Product, ProductDocument } from './schemas/product.schema';
+import { ProductDocument } from './schemas/product.schema';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
+import { ProductRepository } from './repositories/product.repository';
 
 @Injectable()
 export class ProductsService {
-  constructor(
-    @InjectModel(Product.name) private readonly productModel: Model<ProductDocument>,
-  ) {}
+  constructor(private readonly productRepository: ProductRepository) {}
 
   async create(merchantId: string, dto: CreateProductDto): Promise<ProductDocument> {
-    const existing = await this.productModel
-      .findOne({ merchantId, name: dto.name, deletedAt: null })
-      .exec();
+    const existing = await this.productRepository.findOne({
+      merchantId,
+      name: dto.name,
+      deletedAt: null,
+    });
     if (existing) throw new ConflictException('Product with this name already exists');
 
-    const product = new this.productModel({ ...dto, merchantId });
-    return product.save();
+    return this.productRepository.create({ ...dto, merchantId });
   }
 
   async findAll(
@@ -26,46 +24,25 @@ export class ProductsService {
     page = 1,
     limit = 20,
   ): Promise<{ data: ProductDocument[]; total: number }> {
-    const skip = (page - 1) * limit;
-    const [data, total] = await Promise.all([
-      this.productModel
-        .find({ merchantId, deletedAt: null })
-        .sort({ name: 1 })
-        .skip(skip)
-        .limit(limit)
-        .exec(),
-      this.productModel.countDocuments({ merchantId, deletedAt: null }),
-    ]);
-    return { data, total };
+    return this.productRepository.findAll({ merchantId, deletedAt: null }, page, limit, {
+      name: 1,
+    });
   }
 
   async findById(merchantId: string, id: string): Promise<ProductDocument> {
-    const product = await this.productModel
-      .findOne({ _id: id, merchantId, deletedAt: null })
-      .exec();
+    const product = await this.productRepository.findOne({ _id: id, merchantId, deletedAt: null });
     if (!product) throw new NotFoundException('Product not found');
     return product;
   }
 
   async update(merchantId: string, id: string, dto: UpdateProductDto): Promise<ProductDocument> {
-    const product = await this.productModel
-      .findOneAndUpdate(
-        { _id: id, merchantId, deletedAt: null },
-        { $set: dto },
-        { new: true },
-      )
-      .exec();
+    const product = await this.productRepository.update(id, dto);
     if (!product) throw new NotFoundException('Product not found');
     return product;
   }
 
   async softDelete(merchantId: string, id: string): Promise<void> {
-    const result = await this.productModel
-      .findOneAndUpdate(
-        { _id: id, merchantId, deletedAt: null },
-        { $set: { deletedAt: new Date() } },
-      )
-      .exec();
-    if (!result) throw new NotFoundException('Product not found');
+    const deleted = await this.productRepository.softDelete(id);
+    if (!deleted) throw new NotFoundException('Product not found');
   }
 }

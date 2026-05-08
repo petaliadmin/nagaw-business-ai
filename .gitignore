@@ -49,3 +49,8 @@ apps/mobile/.packages
 
 # pnpm
 .pnpm-store/
+
+# Claude Code local state (workflows under .github/ are tracked normally)
+.claude/settings.local.json
+.claude/scheduled_tasks.lock
+.claude/*.lock

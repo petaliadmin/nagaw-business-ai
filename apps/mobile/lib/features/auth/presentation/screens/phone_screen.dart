@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_spacing.dart';
 import '../../../../core/network/dio_client.dart';
+import '../../../../core/observability/observability.dart';
+import '../../../../l10n/generated/app_localizations.dart';
 import '../providers/auth_provider.dart';
 
 class PhoneScreen extends ConsumerStatefulWidget {
@@ -39,10 +41,12 @@ class _PhoneScreenState extends ConsumerState<PhoneScreen> {
           SnackBar(content: Text(e.message), backgroundColor: AppColors.error),
         );
       }
-    } catch (_) {
+    } on Object catch (e, st) {
+      await Observability.captureException(e, stackTrace: st, hint: 'phone.sendOtp');
       if (mounted) {
+        final l10n = AppLocalizations.of(context)!;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Erreur réseau. Vérifiez votre connexion.')),
+          SnackBar(content: Text(l10n.commonNetworkError)),
         );
       }
     } finally {
@@ -52,6 +56,7 @@ class _PhoneScreenState extends ConsumerState<PhoneScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     return Scaffold(
       body: SafeArea(
         child: Padding(
@@ -68,14 +73,14 @@ class _PhoneScreenState extends ConsumerState<PhoneScreen> {
                 _buildLogo(),
                 const SizedBox(height: AppSpacing.xl),
                 Text(
-                  'Bienvenue sur\nNagaw Business',
+                  l10n.authWelcomeTitle,
                   style: Theme.of(context).textTheme.displaySmall?.copyWith(
                     color: AppColors.textPrimaryDark,
                   ),
                 ),
                 const SizedBox(height: AppSpacing.sm),
                 Text(
-                  'Entrez votre numéro pour recevoir un code de vérification',
+                  l10n.authPhoneSubtitle,
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: AppColors.textSecondaryDark,
                   ),
@@ -85,14 +90,14 @@ class _PhoneScreenState extends ConsumerState<PhoneScreen> {
                   controller: _phoneController,
                   keyboardType: TextInputType.phone,
                   style: const TextStyle(color: AppColors.textPrimaryDark, fontSize: 16),
-                  decoration: const InputDecoration(
-                    labelText: 'Numéro de téléphone',
-                    hintText: '+221 77 000 00 00',
-                    prefixIcon: Icon(Icons.phone_outlined),
+                  decoration: InputDecoration(
+                    labelText: l10n.authPhoneLabel,
+                    hintText: l10n.authPhoneHint,
+                    prefixIcon: const Icon(Icons.phone_outlined),
                   ),
                   validator: (v) {
                     if (v == null || v.trim().length < 12) {
-                      return 'Numéro invalide (ex: +221771234567)';
+                      return l10n.authPhoneInvalid;
                     }
                     return null;
                   },
@@ -112,13 +117,13 @@ class _PhoneScreenState extends ConsumerState<PhoneScreen> {
                               color: Colors.white,
                             ),
                           )
-                        : const Text('Envoyer le code'),
+                        : Text(l10n.authSendCode),
                   ),
                 ),
                 const Spacer(flex: 3),
                 Center(
                   child: Text(
-                    'Votre numéro est uniquement utilisé pour\nl\'authentification sécurisée.',
+                    l10n.authPrivacyNote,
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: AppColors.textMutedDark,

@@ -11,6 +11,10 @@ export class RemindersService {
     private readonly reminderModel: Model<ReminderDocument>,
   ) {}
 
+  async findById(id: string): Promise<ReminderDocument | null> {
+    return this.reminderModel.findById(id).exec();
+  }
+
   async create(merchantId: string, dto: CreateReminderDto): Promise<ReminderDocument> {
     const reminder = new this.reminderModel({
       merchantId: new Types.ObjectId(merchantId),
@@ -39,12 +43,7 @@ export class RemindersService {
     const filter = { merchantId: new Types.ObjectId(merchantId) };
     const skip = (page - 1) * limit;
     const [data, total] = await Promise.all([
-      this.reminderModel
-        .find(filter)
-        .sort({ scheduledAt: -1 })
-        .skip(skip)
-        .limit(limit)
-        .exec(),
+      this.reminderModel.find(filter).sort({ scheduledAt: -1 }).skip(skip).limit(limit).exec(),
       this.reminderModel.countDocuments(filter),
     ]);
     return { data, total };
@@ -52,11 +51,7 @@ export class RemindersService {
 
   async markSent(id: string): Promise<ReminderDocument> {
     const reminder = await this.reminderModel
-      .findByIdAndUpdate(
-        id,
-        { $set: { status: 'sent', sentAt: new Date() } },
-        { new: true },
-      )
+      .findByIdAndUpdate(id, { $set: { status: 'sent', sentAt: new Date() } }, { new: true })
       .exec();
     if (!reminder) throw new NotFoundException('Reminder not found');
     return reminder;
@@ -64,11 +59,7 @@ export class RemindersService {
 
   async markFailed(id: string): Promise<ReminderDocument> {
     const reminder = await this.reminderModel
-      .findByIdAndUpdate(
-        id,
-        { $set: { status: 'failed' } },
-        { new: true },
-      )
+      .findByIdAndUpdate(id, { $set: { status: 'failed' } }, { new: true })
       .exec();
     if (!reminder) throw new NotFoundException('Reminder not found');
     return reminder;

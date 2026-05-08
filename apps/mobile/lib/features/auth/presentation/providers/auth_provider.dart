@@ -35,6 +35,7 @@ class AuthNotifier extends StateNotifier<AsyncValue<AuthStateModel>> {
       state = AsyncValue.data(AuthStateModel(user: user));
     } catch (e, st) {
       state = AsyncValue.error(e, st);
+      rethrow;
     }
   }
 

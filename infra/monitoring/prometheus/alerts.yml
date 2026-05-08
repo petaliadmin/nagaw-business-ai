@@ -8,8 +8,8 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: "Nagaw backend is down"
-          description: "The backend service has been unreachable for more than 1 minute."
+          summary: 'Nagaw backend is down'
+          description: 'The backend service has been unreachable for more than 1 minute.'
 
       - alert: HighErrorRate
         expr: rate(http_requests_total{status=~"5.."}[5m]) / rate(http_requests_total[5m]) > 0.05
@@ -17,8 +17,8 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "High 5xx error rate"
-          description: "Error rate is above 5% for 2 minutes."
+          summary: 'High 5xx error rate'
+          description: 'Error rate is above 5% for 2 minutes.'
 
       - alert: HighLatency
         expr: histogram_quantile(0.95, rate(http_request_duration_seconds_bucket[5m])) > 2
@@ -26,8 +26,8 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "High API latency"
-          description: "95th percentile latency is above 2s."
+          summary: 'High API latency'
+          description: '95th percentile latency is above 2s.'
 
       - alert: MongoDown
         expr: up{job="mongodb"} == 0
@@ -35,8 +35,8 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: "MongoDB is down"
-          description: "MongoDB exporter has been unreachable for more than 1 minute."
+          summary: 'MongoDB is down'
+          description: 'MongoDB exporter has been unreachable for more than 1 minute.'
 
       - alert: RedisDown
         expr: up{job="redis"} == 0
@@ -44,8 +44,8 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: "Redis is down"
-          description: "Redis exporter has been unreachable for more than 1 minute."
+          summary: 'Redis is down'
+          description: 'Redis exporter has been unreachable for more than 1 minute.'
 
       - alert: HighMemoryUsage
         expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 85
@@ -53,8 +53,8 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "High memory usage"
-          description: "Memory usage is above 85%."
+          summary: 'High memory usage'
+          description: 'Memory usage is above 85%.'
 
       - alert: HighDiskUsage
         expr: (1 - (node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"})) * 100 > 80
@@ -62,5 +62,59 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "High disk usage"
-          description: "Disk usage is above 80%."
+          summary: 'High disk usage'
+          description: 'Disk usage is above 80%.'
+
+      - alert: AIExtractionLowConfidence
+        expr: histogram_quantile(0.5, rate(ai_extraction_confidence_bucket[10m])) < 0.7
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'AI extraction confidence dropping'
+          description: 'Median NLU extraction confidence has been below 0.7 for 10 minutes.'
+
+      - alert: AIExtractionFallbackBurst
+        expr: rate(ai_extraction_total{outcome="fallback"}[5m]) / rate(ai_extraction_total[5m]) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Heavy reliance on AI fallback model'
+          description: 'Over 10% of AI extractions hit the fallback provider in the last 5 minutes.'
+
+      - alert: AIExtractionErrors
+        expr: rate(ai_extraction_total{outcome="error"}[5m]) > 0.2
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'AI extraction is failing'
+          description: 'AI extraction error rate above 0.2 req/s for 5 minutes.'
+
+      - alert: ClarificationEscalations
+        expr: increase(ai_clarification_escalations_total[15m]) > 5
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Repeated chat clarification escalations'
+          description: 'More than 5 conversations escalated to the form fallback in 15 minutes.'
+
+      - alert: BullQueueDepthHigh
+        expr: bullmq_queue_waiting + bullmq_queue_active > 100
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Background queue is backing up'
+          description: 'BullMQ queue depth above 100 jobs for 5 minutes.'
+
+      - alert: BullQueueFailedJobsBurst
+        expr: increase(bullmq_queue_failed_total[5m]) > 10
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'BullMQ failed-job burst'
+          description: 'More than 10 BullMQ jobs failed in the last 5 minutes.'

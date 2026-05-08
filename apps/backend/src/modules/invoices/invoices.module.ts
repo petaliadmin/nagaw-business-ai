@@ -4,6 +4,7 @@ import { InvoicesController } from './invoices.controller';
 import { InvoicesService } from './invoices.service';
 import { Invoice, InvoiceSchema } from './schemas/invoice.schema';
 import { CustomersModule } from '../customers/customers.module';
+import { InvoiceRepository } from './repositories/invoice.repository';
 
 @Module({
   imports: [
@@ -11,7 +12,7 @@ import { CustomersModule } from '../customers/customers.module';
     CustomersModule,
   ],
   controllers: [InvoicesController],
-  providers: [InvoicesService],
-  exports: [InvoicesService],
+  providers: [InvoicesService, InvoiceRepository],
+  exports: [InvoicesService, InvoiceRepository],
 })
 export class InvoicesModule {}

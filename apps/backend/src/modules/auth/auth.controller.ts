@@ -1,7 +1,17 @@
-import { Controller, Post, Body, HttpCode, HttpStatus, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  HttpCode,
+  HttpStatus,
+  UseGuards,
+  NotFoundException,
+} from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
+import { UsersService } from '../users/users.service';
 import { RequestOtpDto } from './dto/request-otp.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
@@ -12,7 +22,21 @@ import { JwtPayload } from './interfaces/jwt-payload.interface';
 @ApiTags('auth')
 @Controller({ path: 'auth', version: '1' })
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly usersService: UsersService,
+  ) {}
+
+  @Get('me')
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Get current authenticated user' })
+  async me(
+    @CurrentUser() jwtUser: JwtPayload,
+  ): Promise<ReturnType<typeof AuthService.toUserPayload>> {
+    const user = await this.usersService.findById(jwtUser.sub);
+    if (!user) throw new NotFoundException('User not found');
+    return AuthService.toUserPayload(user);
+  }
 
   @Post('otp/request')
   @Throttle({ default: { ttl: 60000, limit: 3 } })
@@ -42,10 +66,7 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Logout and revoke refresh token' })
-  logout(
-    @CurrentUser() _user: JwtPayload,
-    @Body() dto: RefreshTokenDto,
-  ): Promise<void> {
+  logout(@CurrentUser() _user: JwtPayload, @Body() dto: RefreshTokenDto): Promise<void> {
     return this.authService.logout(dto.refreshToken);
   }
 }
