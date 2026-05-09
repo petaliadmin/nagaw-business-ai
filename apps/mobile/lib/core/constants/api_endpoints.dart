@@ -28,8 +28,8 @@ abstract class ApiEndpoints {
   static const String invoicesBase = '/invoices';
   static String invoiceById(String id) => '/invoices/$id';
   static String invoiceMarkPaid(String id) => '/invoices/$id/pay';
+  static String invoicePrepareSend(String id) => '/invoices/$id/prepare-send';
   static String invoiceSend(String id) => '/invoices/$id/send';
-  static String invoicePdf(String id) => '/invoices/$id/pdf';
   static String invoiceCancel(String id) => '/invoices/$id/cancel';
 
   // ── Quotes ────────────────────────────────────────────────────────────────

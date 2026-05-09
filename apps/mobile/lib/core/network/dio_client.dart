@@ -95,6 +95,18 @@ class DioClient {
     );
   }
 
+  void _rejectPending() {
+    for (final pending in _pendingRequests) {
+      pending.reject(
+        DioException(
+          requestOptions: pending.options,
+          type: DioExceptionType.unknown,
+          error: 'Session expirée',
+        ),
+      );
+    }
+  }
+
   Future<void> _refreshTokens() async {
     _isRefreshing = true;
     try {
@@ -124,17 +136,22 @@ class DioClient {
           refreshToken: newRefreshToken,
         );
 
-        // Retry all pending requests
         for (final pending in _pendingRequests) {
           pending.options.headers['Authorization'] = 'Bearer $newAccessToken';
-          pending.completer(await _dio.fetch(pending.options));
+          try {
+            pending.completer(await _dio.fetch(pending.options));
+          } on DioException catch (e) {
+            pending.reject(e);
+          }
         }
       } else {
         await SecureStorageService.instance.clearAll();
+        _rejectPending();
       }
     } on Object catch (e, st) {
       await Observability.captureException(e, stackTrace: st, hint: 'dio.refresh');
       await SecureStorageService.instance.clearAll();
+      _rejectPending();
     } finally {
       _isRefreshing = false;
       _pendingRequests.clear();
@@ -166,8 +183,13 @@ class _UnwrapInterceptor extends Interceptor {
 class _RetryRequest {
   final RequestOptions options;
   final void Function(Response<dynamic>) completer;
+  final void Function(DioException) reject;
 
-  _RetryRequest({required this.options, required this.completer});
+  _RetryRequest({
+    required this.options,
+    required this.completer,
+    required this.reject,
+  });
 }
 
 class _AuthInterceptor extends Interceptor {

@@ -62,13 +62,22 @@ class InvoicesRepository {
     return InvoiceModel.fromJson(response.data as Map<String, dynamic>);
   }
 
-  Future<void> sendWhatsApp(String id) async {
-    await _dio.post(ApiEndpoints.invoiceSend(id));
+  /// Two-step send: obtain a confirmation token then post it with the channel.
+  Future<void> sendWhatsApp(String id, {String channel = 'whatsapp'}) async {
+    final prepareResp = await _dio.post(ApiEndpoints.invoicePrepareSend(id));
+    final token = (prepareResp.data as Map<String, dynamic>)['confirmationToken'] as String;
+    await _dio.post(
+      ApiEndpoints.invoiceSend(id),
+      data: {'confirmationToken': token, 'channel': channel},
+    );
   }
 
+  // NOTE: The backend does not yet expose GET /invoices/:id/pdf.
+  // PDF delivery is currently done server-side via WhatsApp (sendWhatsApp).
+  // This method is kept so the UI can handle the 404 gracefully when it arrives.
   Future<Uint8List> downloadPdf(String id) async {
     final response = await _dio.get<List<int>>(
-      ApiEndpoints.invoicePdf(id),
+      '/invoices/$id/pdf',
       options: Options(responseType: ResponseType.bytes),
     );
     return Uint8List.fromList(response.data ?? []);

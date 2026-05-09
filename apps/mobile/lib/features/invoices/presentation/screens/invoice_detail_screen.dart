@@ -1,13 +1,14 @@
 import 'dart:io';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_spacing.dart';
 import '../../../../core/utils/formatters.dart';
-import '../../../../l10n/generated/app_localizations.dart';
 import '../../domain/models/invoice_model.dart';
 import '../providers/invoices_provider.dart';
 import '../widgets/status_badge.dart';
@@ -19,19 +20,28 @@ class InvoiceDetailScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context)!;
     final invoiceAsync = ref.watch(invoiceDetailProvider(invoiceId));
 
     return Scaffold(
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: Text(l10n.invoicesTitle),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.share_outlined),
-            tooltip: l10n.actionShare,
-            onPressed: () {},
+        backgroundColor: AppColors.background,
+        elevation: 0,
+        surfaceTintColor: Colors.transparent,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
+          color: AppColors.textPrimary,
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        title: Text(
+          'Détail facture',
+          style: GoogleFonts.inter(
+            color: AppColors.textPrimary,
+            fontSize: 18,
+            fontWeight: FontWeight.w600,
           ),
-        ],
+        ),
+        centerTitle: true,
       ),
       body: invoiceAsync.when(
         loading: () => const Center(
@@ -41,9 +51,22 @@ class InvoiceDetailScreen extends ConsumerWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.error_outline, color: AppColors.error, size: 48),
+              Container(
+                width: 72,
+                height: 72,
+                decoration: const BoxDecoration(
+                  color: AppColors.errorBg,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.error_outline_rounded,
+                    color: AppColors.error, size: 36),
+              ),
               const SizedBox(height: AppSpacing.md),
-              Text(l10n.invoicesEmpty, style: Theme.of(context).textTheme.titleMedium),
+              Text('Facture introuvable',
+                  style: GoogleFonts.inter(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary)),
             ],
           ),
         ),
@@ -53,65 +76,207 @@ class InvoiceDetailScreen extends ConsumerWidget {
   }
 }
 
-class _InvoiceDetailContent extends ConsumerWidget {
+class _InvoiceDetailContent extends ConsumerStatefulWidget {
   final InvoiceModel invoice;
 
   const _InvoiceDetailContent({required this.invoice});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(AppSpacing.screenPaddingH),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _Header(invoice: invoice),
-          const SizedBox(height: AppSpacing.lg),
-          _CustomerSection(invoice: invoice),
-          const SizedBox(height: AppSpacing.lg),
-          _LineItemsSection(invoice: invoice),
-          const SizedBox(height: AppSpacing.lg),
-          _TotalsSection(invoice: invoice),
-          const SizedBox(height: AppSpacing.xl),
-          _ActionButtons(invoice: invoice),
-          const SizedBox(height: AppSpacing.xxxl),
-        ],
-      ),
+  ConsumerState<_InvoiceDetailContent> createState() =>
+      _InvoiceDetailContentState();
+}
+
+class _InvoiceDetailContentState
+    extends ConsumerState<_InvoiceDetailContent> {
+  bool _isLoading = false;
+
+  bool get _canAct =>
+      widget.invoice.status != InvoiceStatus.paid &&
+      widget.invoice.status != InvoiceStatus.cancelled;
+
+  Future<void> _relancer() async {
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _isLoading = true);
+    try {
+      await ref
+          .read(invoicesRepositoryProvider)
+          .sendWhatsApp(widget.invoice.id);
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Rappel envoyé via WhatsApp'),
+          backgroundColor: AppColors.success,
+        ),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Erreur: $e'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _partager() async {
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _isLoading = true);
+    try {
+      final bytes = await ref
+          .read(invoicesRepositoryProvider)
+          .downloadPdf(widget.invoice.id);
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/${widget.invoice.number}.pdf');
+      await file.writeAsBytes(bytes);
+      await Share.shareXFiles(
+        [XFile(file.path, mimeType: 'application/pdf')],
+        subject: widget.invoice.number,
+      );
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 404) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Téléchargement PDF bientôt disponible')),
+        );
+      } else {
+        messenger.showSnackBar(
+          SnackBar(content: Text('Erreur: $e'), backgroundColor: AppColors.error),
+        );
+      }
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Erreur: $e'), backgroundColor: AppColors.error),
+      );
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _markPaid() async {
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _isLoading = true);
+    try {
+      await ref
+          .read(invoicesProvider.notifier)
+          .markPaid(widget.invoice.id);
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Facture marquée comme payée'),
+          backgroundColor: AppColors.success,
+        ),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Erreur: $e'), backgroundColor: AppColors.error),
+      );
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final invoice = widget.invoice;
+    return Stack(
+      children: [
+        SingleChildScrollView(
+          padding: const EdgeInsets.only(
+            left: AppSpacing.screenPaddingH,
+            right: AppSpacing.screenPaddingH,
+            bottom: 100,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: AppSpacing.sm),
+              _HeaderCard(invoice: invoice),
+              const SizedBox(height: AppSpacing.md),
+              _AmountCard(invoice: invoice),
+              const SizedBox(height: AppSpacing.md),
+              _ClientSection(invoice: invoice),
+              const SizedBox(height: AppSpacing.md),
+              _LineItemsSection(invoice: invoice),
+              const SizedBox(height: AppSpacing.md),
+              _TotalsSection(invoice: invoice),
+              const SizedBox(height: AppSpacing.md),
+              _PaymentTimeline(invoice: invoice),
+              if (_canAct) ...[
+                const SizedBox(height: AppSpacing.md),
+                _MarkPaidButton(onTap: _markPaid, isLoading: _isLoading),
+              ],
+            ],
+          ),
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: _BottomActionBar(
+            onRelancer: _canAct ? _relancer : null,
+            onModifier: _canAct
+                ? () => ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Modification bientôt disponible')),
+                    )
+                : null,
+            onPartager: _partager,
+            isLoading: _isLoading,
+          ),
+        ),
+      ],
     );
   }
 }
 
-class _Header extends StatelessWidget {
+class _HeaderCard extends StatelessWidget {
   final InvoiceModel invoice;
-  const _Header({required this.invoice});
+  const _HeaderCard({required this.invoice});
 
   @override
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
-        color: AppColors.cardDark,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-        border: Border.all(color: AppColors.borderDark),
+        boxShadow: AppColors.cardShadow,
       ),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                invoice.number,
-                style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  invoice.number,
+                  style: GoogleFonts.inter(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                AppFormatters.formatDateFull(invoice.createdAt),
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ],
+                const SizedBox(height: 4),
+                Text(
+                  AppFormatters.formatDateFull(invoice.createdAt),
+                  style: GoogleFonts.inter(
+                    fontSize: 13,
+                    color: AppColors.textMuted,
+                  ),
+                ),
+                if (invoice.dueDate != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    AppFormatters.formatDueDate(invoice.dueDate!),
+                    style: GoogleFonts.inter(
+                      fontSize: 12,
+                      color: invoice.status == InvoiceStatus.overdue
+                          ? AppColors.error
+                          : AppColors.textSecondary,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
           InvoiceStatusBadge(status: invoice.status),
         ],
@@ -120,53 +285,119 @@ class _Header extends StatelessWidget {
   }
 }
 
-class _CustomerSection extends StatelessWidget {
+class _AmountCard extends StatelessWidget {
   final InvoiceModel invoice;
-  const _CustomerSection({required this.invoice});
+  const _AmountCard({required this.invoice});
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(l10n.invoiceCustomer, style: Theme.of(context).textTheme.titleMedium?.copyWith(
-          color: AppColors.textSecondaryDark,
-        )),
-        const SizedBox(height: AppSpacing.sm),
-        Container(
-          padding: const EdgeInsets.all(AppSpacing.md),
-          decoration: BoxDecoration(
-            color: AppColors.cardDark,
-            borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-            border: Border.all(color: AppColors.borderDark),
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md, vertical: AppSpacing.lg),
+      decoration: BoxDecoration(
+        gradient: AppColors.balanceGradient,
+        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Montant total',
+            style: GoogleFonts.inter(
+              fontSize: 13,
+              color: Colors.white.withValues(alpha: 0.7),
+            ),
           ),
-          child: Row(
-            children: [
-              CircleAvatar(
-                backgroundColor: AppColors.primary.withOpacity(0.15),
-                child: Text(
-                  invoice.customerName.substring(0, 1).toUpperCase(),
-                  style: const TextStyle(color: AppColors.primary, fontWeight: FontWeight.w700),
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            AppFormatters.formatXOF(invoice.total),
+            style: GoogleFonts.inter(
+              fontSize: 32,
+              fontWeight: FontWeight.w700,
+              color: Colors.white,
+              letterSpacing: -0.5,
+            ),
+          ),
+          if (invoice.tax > 0) ...[
+            const SizedBox(height: 4),
+            Text(
+              'dont TVA ${AppFormatters.formatXOF(invoice.tax)}',
+              style: GoogleFonts.inter(
+                fontSize: 12,
+                color: Colors.white.withValues(alpha: 0.6),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ClientSection extends StatelessWidget {
+  final InvoiceModel invoice;
+  const _ClientSection({required this.invoice});
+
+  @override
+  Widget build(BuildContext context) {
+    return _SectionCard(
+      title: 'Client',
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: AppColors.primaryLight,
+              borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+            ),
+            alignment: Alignment.center,
+            child: Text(
+              invoice.customerName.substring(0, 1).toUpperCase(),
+              style: GoogleFonts.inter(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: AppColors.primary,
+              ),
+            ),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  invoice.customerName,
+                  style: GoogleFonts.inter(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textPrimary,
+                  ),
                 ),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(invoice.customerName,
-                      style: Theme.of(context).textTheme.titleMedium),
-                  if (invoice.customerPhone != null)
-                    Text(
-                      AppFormatters.formatPhone(invoice.customerPhone!),
-                      style: Theme.of(context).textTheme.bodySmall,
+                if (invoice.customerPhone != null)
+                  Text(
+                    AppFormatters.formatPhone(invoice.customerPhone!),
+                    style: GoogleFonts.inter(
+                      fontSize: 13,
+                      color: AppColors.textSecondary,
                     ),
-                ],
-              ),
-            ],
+                  ),
+              ],
+            ),
           ),
-        ),
-      ],
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: AppColors.background,
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(Icons.phone_outlined,
+                size: 18, color: AppColors.primary),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -177,60 +408,57 @@ class _LineItemsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(l10n.invoiceLineItems, style: Theme.of(context).textTheme.titleMedium?.copyWith(
-          color: AppColors.textSecondaryDark,
-        )),
-        const SizedBox(height: AppSpacing.sm),
-        Container(
-          decoration: BoxDecoration(
-            color: AppColors.cardDark,
-            borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-            border: Border.all(color: AppColors.borderDark),
-          ),
-          child: Column(
-            children: [
-              _LineItemHeader(),
-              const Divider(height: 1),
-              ...invoice.lineItems.asMap().entries.map((e) => Column(
+    return _SectionCard(
+      title: 'Articles',
+      child: Column(
+        children: [
+          const _LineItemHeader(),
+          ...invoice.lineItems.asMap().entries.map((e) => Column(
                 children: [
+                  const Divider(height: 1, color: AppColors.border),
                   _LineItemRow(item: e.value),
-                  if (e.key < invoice.lineItems.length - 1)
-                    const Divider(height: 1),
                 ],
               )),
-            ],
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
 
 class _LineItemHeader extends StatelessWidget {
+  const _LineItemHeader();
+
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.sm,
-      ),
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
       child: Row(
         children: [
-          const Expanded(flex: 3, child: Text('Article',
-              style: TextStyle(color: AppColors.textMutedDark, fontSize: 12))),
-          const Expanded(child: Text('Qté',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: AppColors.textMutedDark, fontSize: 12))),
-          const Expanded(flex: 2, child: Text('Prix unit.',
-              textAlign: TextAlign.right,
-              style: TextStyle(color: AppColors.textMutedDark, fontSize: 12))),
-          const Expanded(flex: 2, child: Text('Total',
-              textAlign: TextAlign.right,
-              style: TextStyle(color: AppColors.textMutedDark, fontSize: 12))),
+          Expanded(
+            flex: 3,
+            child: Text('Article',
+                style: GoogleFonts.inter(
+                    fontSize: 12,
+                    color: AppColors.textMuted,
+                    fontWeight: FontWeight.w500)),
+          ),
+          Expanded(
+            child: Text('Qté',
+                textAlign: TextAlign.center,
+                style: GoogleFonts.inter(
+                    fontSize: 12,
+                    color: AppColors.textMuted,
+                    fontWeight: FontWeight.w500)),
+          ),
+          Expanded(
+            flex: 2,
+            child: Text('Total',
+                textAlign: TextAlign.right,
+                style: GoogleFonts.inter(
+                    fontSize: 12,
+                    color: AppColors.textMuted,
+                    fontWeight: FontWeight.w500)),
+          ),
         ],
       ),
     );
@@ -244,28 +472,41 @@ class _LineItemRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.sm,
-      ),
+      padding: const EdgeInsets.symmetric(vertical: 10),
       child: Row(
         children: [
-          Expanded(flex: 3, child: Text(item.name,
-              style: Theme.of(context).textTheme.bodyMedium,
-              overflow: TextOverflow.ellipsis)),
-          Expanded(child: Text(item.quantity.toString(),
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyMedium)),
-          Expanded(flex: 2, child: Text(
-              AppFormatters.formatAmount(item.unitPrice),
-              textAlign: TextAlign.right,
-              style: Theme.of(context).textTheme.bodyMedium)),
-          Expanded(flex: 2, child: Text(
-              AppFormatters.formatAmount(item.total),
-              textAlign: TextAlign.right,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-              ))),
+          Expanded(
+            flex: 3,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(item.name,
+                    style: GoogleFonts.inter(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.textPrimary),
+                    overflow: TextOverflow.ellipsis),
+                Text(AppFormatters.formatXOF(item.unitPrice),
+                    style: GoogleFonts.inter(
+                        fontSize: 12, color: AppColors.textMuted)),
+              ],
+            ),
+          ),
+          Expanded(
+            child: Text(item.quantity.toString(),
+                textAlign: TextAlign.center,
+                style: GoogleFonts.inter(
+                    fontSize: 14, color: AppColors.textSecondary)),
+          ),
+          Expanded(
+            flex: 2,
+            child: Text(AppFormatters.formatXOF(item.total),
+                textAlign: TextAlign.right,
+                style: GoogleFonts.inter(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textPrimary)),
+          ),
         ],
       ),
     );
@@ -278,24 +519,27 @@ class _TotalsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(
-        color: AppColors.cardDark,
-        borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-        border: Border.all(color: AppColors.borderDark),
-      ),
+    return _SectionCard(
+      title: 'Récapitulatif',
       child: Column(
         children: [
           if (invoice.tax > 0) ...[
-            _TotalRow(label: 'Sous-total', value: AppFormatters.formatXOF(invoice.subtotal)),
+            _TotalRow(
+              label: 'Sous-total',
+              value: AppFormatters.formatXOF(invoice.subtotal),
+            ),
             const SizedBox(height: AppSpacing.sm),
-            _TotalRow(label: 'TVA', value: AppFormatters.formatXOF(invoice.tax)),
-            const Divider(height: AppSpacing.lg),
+            _TotalRow(
+              label: 'TVA',
+              value: AppFormatters.formatXOF(invoice.tax),
+            ),
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: AppSpacing.sm),
+              child: Divider(height: 1, color: AppColors.border),
+            ),
           ],
           _TotalRow(
-            label: l10n.invoiceTotal,
+            label: 'Total',
             value: AppFormatters.formatXOF(invoice.total),
             isTotal: true,
           ),
@@ -310,7 +554,8 @@ class _TotalRow extends StatelessWidget {
   final String value;
   final bool isTotal;
 
-  const _TotalRow({required this.label, required this.value, this.isTotal = false});
+  const _TotalRow(
+      {required this.label, required this.value, this.isTotal = false});
 
   @override
   Widget build(BuildContext context) {
@@ -319,150 +564,372 @@ class _TotalRow extends StatelessWidget {
       children: [
         Text(
           label,
-          style: isTotal
-              ? Theme.of(context).textTheme.titleMedium
-              : Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: AppColors.textSecondaryDark),
+          style: GoogleFonts.inter(
+            fontSize: isTotal ? 15 : 14,
+            fontWeight: isTotal ? FontWeight.w600 : FontWeight.w400,
+            color: isTotal ? AppColors.textPrimary : AppColors.textSecondary,
+          ),
         ),
         Text(
           value,
-          style: isTotal
-              ? Theme.of(context).textTheme.titleLarge?.copyWith(
-                  color: AppColors.primary, fontWeight: FontWeight.w700)
-              : Theme.of(context).textTheme.bodyMedium,
+          style: GoogleFonts.inter(
+            fontSize: isTotal ? 16 : 14,
+            fontWeight: isTotal ? FontWeight.w700 : FontWeight.w500,
+            color: isTotal ? AppColors.primary : AppColors.textPrimary,
+          ),
         ),
       ],
     );
   }
 }
 
-class _ActionButtons extends ConsumerWidget {
+class _PaymentTimeline extends StatelessWidget {
   final InvoiceModel invoice;
-  const _ActionButtons({required this.invoice});
+  const _PaymentTimeline({required this.invoice});
 
-  bool get _canAct =>
-      invoice.status != InvoiceStatus.paid &&
-      invoice.status != InvoiceStatus.cancelled;
+  @override
+  Widget build(BuildContext context) {
+    final steps = _buildSteps(invoice.status);
+    return _SectionCard(
+      title: 'Suivi du paiement',
+      child: Column(
+        children: steps.asMap().entries.map((e) {
+          final isLast = e.key == steps.length - 1;
+          return _TimelineStep(
+            step: e.value,
+            isLast: isLast,
+          );
+        }).toList(),
+      ),
+    );
+  }
 
-  Future<void> _downloadAndSharePdf(BuildContext context, WidgetRef ref) async {
-    final l10n = AppLocalizations.of(context)!;
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      final bytes = await ref.read(invoicesRepositoryProvider).downloadPdf(invoice.id);
-      final dir = await getTemporaryDirectory();
-      final file = File('${dir.path}/${invoice.number}.pdf');
-      await file.writeAsBytes(bytes);
-      await Share.shareXFiles(
-        [XFile(file.path, mimeType: 'application/pdf')],
-        subject: invoice.number,
-      );
-    } catch (e) {
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text('${l10n.commonError}: $e'),
-          backgroundColor: AppColors.error,
-        ),
-      );
+  List<_StepData> _buildSteps(InvoiceStatus status) {
+    return [
+      _StepData(
+        label: 'Acompte',
+        subtitle: '30%',
+        state: status == InvoiceStatus.draft
+            ? _StepState.pending
+            : _StepState.done,
+      ),
+      _StepData(
+        label: 'Tranche 2',
+        subtitle: '40%',
+        state: status == InvoiceStatus.paid
+            ? _StepState.done
+            : status == InvoiceStatus.sent || status == InvoiceStatus.overdue
+                ? _StepState.active
+                : _StepState.pending,
+      ),
+      _StepData(
+        label: 'Solde',
+        subtitle: '30%',
+        state: status == InvoiceStatus.paid
+            ? _StepState.done
+            : _StepState.pending,
+      ),
+    ];
+  }
+}
+
+enum _StepState { done, active, pending }
+
+class _StepData {
+  final String label;
+  final String subtitle;
+  final _StepState state;
+  const _StepData(
+      {required this.label, required this.subtitle, required this.state});
+}
+
+class _TimelineStep extends StatelessWidget {
+  final _StepData step;
+  final bool isLast;
+  const _TimelineStep({required this.step, required this.isLast});
+
+  Color get _dotColor {
+    switch (step.state) {
+      case _StepState.done:
+        return AppColors.success;
+      case _StepState.active:
+        return AppColors.primary;
+      case _StepState.pending:
+        return AppColors.border;
     }
   }
 
+  Color get _lineColor =>
+      step.state == _StepState.done ? AppColors.success : AppColors.border;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context)!;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (_canAct)
-          ElevatedButton.icon(
-            icon: const Icon(Icons.check_circle_outline, size: 18),
-            label: Text(l10n.invoiceMarkPaid),
-            onPressed: () async {
-              await ref.read(invoicesProvider.notifier).markPaid(invoice.id);
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(l10n.invoiceMarkPaid),
-                    backgroundColor: AppColors.success,
+  Widget build(BuildContext context) {
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 24,
+            child: Column(
+              children: [
+                Container(
+                  width: 20,
+                  height: 20,
+                  decoration: BoxDecoration(
+                    color: _dotColor,
+                    shape: BoxShape.circle,
                   ),
-                );
-              }
-            },
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.success),
-          ),
-        if (_canAct) const SizedBox(height: AppSpacing.md),
-        OutlinedButton.icon(
-          icon: const Icon(Icons.send_outlined, size: 18),
-          label: Text(l10n.invoiceSend),
-          onPressed: () async {
-            final messenger = ScaffoldMessenger.of(context);
-            try {
-              await ref.read(invoicesRepositoryProvider).sendWhatsApp(invoice.id);
-              messenger.showSnackBar(
-                SnackBar(content: Text(l10n.invoiceSend)),
-              );
-            } catch (e) {
-              messenger.showSnackBar(
-                SnackBar(
-                  content: Text('${l10n.commonError}: $e'),
-                  backgroundColor: AppColors.error,
+                  child: step.state == _StepState.done
+                      ? const Icon(Icons.check_rounded,
+                          size: 12, color: Colors.white)
+                      : step.state == _StepState.active
+                          ? Container(
+                              margin: const EdgeInsets.all(4),
+                              decoration: const BoxDecoration(
+                                color: Colors.white,
+                                shape: BoxShape.circle,
+                              ),
+                            )
+                          : null,
                 ),
-              );
-            }
-          },
-        ),
-        const SizedBox(height: AppSpacing.md),
-        OutlinedButton.icon(
-          icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
-          label: Text(l10n.invoiceDownloadPdf),
-          onPressed: () => _downloadAndSharePdf(context, ref),
-        ),
-        if (_canAct) ...[
-          const SizedBox(height: AppSpacing.md),
-          TextButton.icon(
-            icon: const Icon(Icons.cancel_outlined, size: 18, color: AppColors.error),
-            label: Text(
-              l10n.invoiceCancel,
-              style: const TextStyle(color: AppColors.error),
+                if (!isLast)
+                  Expanded(
+                    child: Container(
+                      width: 2,
+                      color: _lineColor,
+                      margin: const EdgeInsets.symmetric(vertical: 2),
+                    ),
+                  ),
+              ],
             ),
-            onPressed: () async {
-              final ok = await showDialog<bool>(
-                context: context,
-                builder: (ctx) => AlertDialog(
-                  backgroundColor: AppColors.cardDark,
-                  title: Text(l10n.invoiceCancel),
-                  content: Text(l10n.settingsDeleteConfirm),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.of(ctx).pop(false),
-                      child: Text(l10n.actionCancel),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(bottom: isLast ? 0 : AppSpacing.md),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    step.label,
+                    style: GoogleFonts.inter(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: step.state == _StepState.pending
+                          ? AppColors.textMuted
+                          : AppColors.textPrimary,
                     ),
-                    FilledButton(
-                      style: FilledButton.styleFrom(backgroundColor: AppColors.error),
-                      onPressed: () => Navigator.of(ctx).pop(true),
-                      child: Text(l10n.actionConfirm),
+                  ),
+                  Text(
+                    step.subtitle,
+                    style: GoogleFonts.inter(
+                      fontSize: 12,
+                      color: AppColors.textSecondary,
                     ),
-                  ],
-                ),
-              );
-              if (ok == true && context.mounted) {
-                try {
-                  await ref.read(invoicesRepositoryProvider).cancelInvoice(invoice.id);
-                  ref.invalidate(invoiceDetailProvider(invoice.id));
-                } catch (e) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('${l10n.commonError}: $e'),
-                        backgroundColor: AppColors.error,
-                      ),
-                    );
-                  }
-                }
-              }
-            },
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Text(
+            step.state == _StepState.done
+                ? 'Reçu'
+                : step.state == _StepState.active
+                    ? 'En attente'
+                    : 'À venir',
+            style: GoogleFonts.inter(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: step.state == _StepState.done
+                  ? AppColors.success
+                  : step.state == _StepState.active
+                      ? AppColors.primary
+                      : AppColors.textMuted,
+            ),
           ),
         ],
-      ],
+      ),
+    );
+  }
+}
+
+class _MarkPaidButton extends StatelessWidget {
+  final VoidCallback onTap;
+  final bool isLoading;
+  const _MarkPaidButton({required this.onTap, required this.isLoading});
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      height: 52,
+      child: ElevatedButton.icon(
+        icon: isLoading
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(
+                    strokeWidth: 2, color: Colors.white),
+              )
+            : const Icon(Icons.check_circle_outline_rounded, size: 20),
+        label: Text(
+          'Marquer comme payée',
+          style: GoogleFonts.inter(fontWeight: FontWeight.w600),
+        ),
+        onPressed: isLoading ? null : onTap,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: AppColors.success,
+          foregroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BottomActionBar extends StatelessWidget {
+  final VoidCallback? onRelancer;
+  final VoidCallback? onModifier;
+  final VoidCallback? onPartager;
+  final bool isLoading;
+
+  const _BottomActionBar({
+    this.onRelancer,
+    this.onModifier,
+    this.onPartager,
+    required this.isLoading,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.fromLTRB(
+        AppSpacing.screenPaddingH,
+        AppSpacing.md,
+        AppSpacing.screenPaddingH,
+        AppSpacing.md + MediaQuery.of(context).padding.bottom,
+      ),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        boxShadow: AppColors.cardShadow,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _ActionButton(
+              icon: Icons.notifications_outlined,
+              label: 'Relancer',
+              onTap: onRelancer,
+              isPrimary: true,
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: _ActionButton(
+              icon: Icons.edit_outlined,
+              label: 'Modifier',
+              onTap: onModifier,
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: _ActionButton(
+              icon: Icons.share_outlined,
+              label: 'Partager',
+              onTap: onPartager,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ActionButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+  final bool isPrimary;
+
+  const _ActionButton({
+    required this.icon,
+    required this.label,
+    this.onTap,
+    this.isPrimary = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDisabled = onTap == null;
+    final bgColor = isPrimary
+        ? (isDisabled ? AppColors.border : AppColors.primary)
+        : AppColors.background;
+    final fgColor = isPrimary
+        ? Colors.white
+        : (isDisabled ? AppColors.textMuted : AppColors.textPrimary);
+
+    return Material(
+      color: bgColor,
+      borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 20, color: fgColor),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: fgColor,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SectionCard extends StatelessWidget {
+  final String title;
+  final Widget child;
+  const _SectionCard({required this.title, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+        boxShadow: AppColors.cardShadow,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: GoogleFonts.inter(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textSecondary,
+              letterSpacing: 0.3,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          child,
+        ],
+      ),
     );
   }
 }

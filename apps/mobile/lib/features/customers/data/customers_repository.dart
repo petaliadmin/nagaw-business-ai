@@ -10,12 +10,23 @@ class CustomersRepository {
   final Dio _dio;
 
   Future<List<CustomerModel>> getAll({String? search}) async {
+    // Backend exposes a dedicated search endpoint (GET /customers/search?q=)
+    // separate from the paginated list (GET /customers?page=&limit=).
+    if (search != null && search.isNotEmpty) {
+      final response = await _dio.get(
+        '${ApiEndpoints.customersBase}/search',
+        queryParameters: {'q': search},
+      );
+      final data = response.data;
+      final list = (data is List ? data : (data as Map?)?['data'] as List?) ?? <dynamic>[];
+      return list
+          .map((e) => CustomerModel.fromJson(e as Map<String, dynamic>))
+          .toList();
+    }
+
     final response = await _dio.get(
       ApiEndpoints.customersBase,
-      queryParameters: {
-        if (search != null && search.isNotEmpty) 'search': search,
-        'limit': 50,
-      },
+      queryParameters: {'limit': 50},
     );
     final data = response.data;
     final list = (data is Map ? data['data'] as List<dynamic>? : data as List<dynamic>?) ?? [];

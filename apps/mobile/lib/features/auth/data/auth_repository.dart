@@ -58,8 +58,13 @@ class AuthRepository {
   }
 
   Future<void> logout() async {
+    final refreshToken = await SecureStorageService.instance.getRefreshToken();
     try {
-      await _dio.post(ApiEndpoints.authLogout);
+      // Backend revokes the refresh token server-side; send it in the body.
+      await _dio.post(
+        ApiEndpoints.authLogout,
+        data: {'refreshToken': refreshToken ?? ''},
+      );
     } on DioException catch (e, st) {
       // Best-effort: even if the server can't be reached we still wipe local
       // state below. Just record it for visibility.
